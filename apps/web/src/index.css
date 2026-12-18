@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+/* HipIDE design tokens. Use these via Tailwind arbitrary values or the theme names below
+   (bg-bg, bg-panel, bg-elev, border-line, text-fg, text-muted, text-accent, ...). */
+@theme {
+  --color-bg: #0b0d12;
+  --color-panel: #11141b;
+  --color-elev: #171b24;
+  --color-hover: #1e2330;
+  --color-line: #262c3a;
+  --color-fg: #e6e9f2;
+  --color-muted: #8b93a7;
+  --color-faint: #5b6378;
+  --color-accent: #7c5cff;
+  --color-accent-2: #22d3ee;
+  --color-ok: #22c55e;
+  --color-warn: #f59e0b;
+  --color-err: #ef4444;
+
+  --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  --radius-xl: 14px;
+}
+
+html.light {
+  --color-bg: #f7f8fb;
+  --color-panel: #ffffff;
+  --color-elev: #f1f3f8;
+  --color-hover: #e9ecf3;
+  --color-line: #dde1ea;
+  --color-fg: #141824;
+  --color-muted: #5d667b;
+  --color-faint: #9aa3b5;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}
+
+.gradient-accent {
+  background: linear-gradient(135deg, var(--color-accent), var(--color-accent-2));
+}

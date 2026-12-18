@@ -1,0 +1,17 @@
+{
+  "name": "hipide",
+  "private": true,
+  "version": "0.1.0",
+  "description": "HipIDE - multi-agent vibe-coding IDE",
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm -r --parallel --filter @hipide/server --filter @hipide/web dev",
+    "dev:server": "pnpm --filter @hipide/server dev",
+    "dev:web": "pnpm --filter @hipide/web dev",
+    "build": "pnpm --filter @hipide/web build",
+    "start": "pnpm --filter @hipide/server start",
+    "desktop": "pnpm --filter @hipide/desktop dev",
+    "typecheck": "pnpm -r --no-bail typecheck"
+  },
+  "packageManager": "pnpm@10.32.1"
+}

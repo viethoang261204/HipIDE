@@ -1,0 +1,8 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+onlyBuiltDependencies:
+  - electron
+  - esbuild
+  - "@lydell/node-pty"
+  - "@anthropic-ai/claude-agent-sdk"

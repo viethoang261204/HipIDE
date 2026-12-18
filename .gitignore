@@ -1,0 +1,9 @@
+node_modules/
+dist/
+out/
+.hipide-data/
+*.log
+.env
+.env.*
+*.vsix
+release/
