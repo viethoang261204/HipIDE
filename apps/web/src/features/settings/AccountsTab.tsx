@@ -66,7 +66,7 @@ export function AccountsTab() {
 function Group({ title, icon, children }: { title: string; icon: ReactNode; children: ReactNode }) {
   return (
     <div className="mb-5">
-      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
+      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-faint">
         {icon}
         {title}
       </div>

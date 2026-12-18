@@ -31,7 +31,7 @@ export function SettingsView() {
   return (
     <div className="flex h-full min-h-0 bg-bg">
       <nav className="flex w-56 shrink-0 flex-col border-r border-line bg-panel p-2">
-        <div className="px-2 pb-3 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">Settings</div>
+        <div className="px-2 pb-3 pt-1.5 text-[11px] font-medium text-faint">Settings</div>
         {TABS.map((t) => {
           const c = counts[t.id];
           return (

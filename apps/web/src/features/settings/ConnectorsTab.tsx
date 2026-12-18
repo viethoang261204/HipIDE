@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { BookOpen, ChevronDown, ChevronRight, ExternalLink, Github, Link2, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronRight, ExternalLink, GitBranch as Github, Link2, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import type { Connector, ResolvedLink } from "@hipide/shared";
 import { rpc, useEvent } from "@/lib/rpc";
 import { useConnectors } from "@/stores/data";
@@ -194,7 +194,7 @@ function GoogleSection({ connectors }: { connectors: Connector[] }) {
             {cfg && (
               <div>
                 <Label hint="Thêm URI này vào Authorized redirect URIs của OAuth client">Redirect URI</Label>
-                <div className="flex items-center gap-1 rounded-lg border border-line bg-elev px-2.5 py-1.5">
+                <div className="flex items-center gap-1 rounded-lg bg-elev px-2.5 py-1.5">
                   <span className="flex-1 select-all truncate font-mono text-xs text-fg">{cfg.redirectUri}</span>
                   <CopyButton text={cfg.redirectUri} label="Copy" />
                 </div>
@@ -222,7 +222,7 @@ function GoogleSection({ connectors }: { connectors: Connector[] }) {
               <ol className="space-y-2 rounded-lg bg-elev p-3">
                 {GOOGLE_STEPS.map((s, i) => (
                   <li key={i} className="flex gap-2.5 text-xs leading-relaxed text-muted">
-                    <span className="gradient-accent flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white">{i + 1}</span>
+                    <span className="bg-accent flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-on-accent">{i + 1}</span>
                     <span className="flex-1">
                       {s.text}{" "}
                       {s.link && (

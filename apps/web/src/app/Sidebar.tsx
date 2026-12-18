@@ -24,7 +24,7 @@ import { Spinner, cn } from "@/components/ui";
 import { useConnState } from "@/lib/rpc";
 import { useApp } from "@/stores/app";
 import { dataStore, useApprovals, useDataLoaded, useProject, useProjects, useSettings, useThreads } from "@/stores/data";
-import { openThread, removeThread, updateThread } from "@/lib/actions";
+import { openThread, removeThread, updateThread, startNewChat } from "@/lib/actions";
 import { dayBucket, shortPath, shortTime } from "@/lib/format";
 import { toast } from "sonner";
 import { ConfirmDialog, IconButton, Kbd, MOD, MenuItem, Popover, StatusDot } from "./bits";
@@ -36,7 +36,6 @@ export function Sidebar() {
   const threads = useThreads(projectId);
   const loaded = useDataLoaded();
   const [query, setQuery] = useState("");
-  const openNewThread = useShell((s) => s.openNewThread);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -57,9 +56,9 @@ export function Sidebar() {
     <aside className="flex h-full min-w-0 flex-col bg-panel">
       {/* brand */}
       <div className="flex h-11 shrink-0 items-center gap-2 px-3">
-        <Logo size={22} />
+        <Logo size={18} />
         <span className="text-[14px] font-semibold tracking-tight">
-          Hip<span className="text-gradient">IDE</span>
+          HipIDE
         </span>
         <div className="flex-1" />
         <IconButton title={`Hide sidebar (${MOD}+B)`} onClick={() => useApp.getState().toggleSidebar(false)}>
@@ -70,13 +69,13 @@ export function Sidebar() {
       <div className="flex flex-col gap-2 px-2 pb-2">
         <ProjectSwitcher />
         <button
-          onClick={() => openNewThread("solo")}
-          className="group flex h-8 items-center gap-2 rounded-lg gradient-accent px-2.5 text-[13px] font-medium text-white shadow-lg shadow-accent/20 transition hover:brightness-110"
+          onClick={startNewChat}
+          className="group flex h-8 items-center gap-2 rounded-lg bg-accent px-2.5 text-[13px] font-medium text-on-accent transition-colors hover:bg-accent/85"
         >
           <Plus size={15} />
           New chat
           <span className="flex-1" />
-          <span className="rounded bg-white/15 px-1 text-[10px] font-medium text-white/80">{MOD}+N</span>
+          <span className="text-[11px] font-normal text-on-accent/65">{MOD}+N</span>
         </button>
         <div className="relative">
           <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
@@ -133,7 +132,7 @@ function ThreadGroup({ label, threads }: { label: string; threads: Thread[] }) {
   if (!threads.length) return null;
   return (
     <div className="mb-2">
-      <div className="px-2 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-wider text-faint">{label}</div>
+      <div className="px-2 pb-1 pt-2 text-[10.5px] font-medium text-faint">{label}</div>
       <div className="flex flex-col gap-px">
         {threads.map((t) => (
           <ThreadRow key={t.id} thread={t} />
@@ -185,18 +184,11 @@ const ThreadRow = memo(function ThreadRow({ thread: t }: { thread: Thread }) {
           "focus-visible:ring-1 focus-visible:ring-accent/50",
         )}
       >
-        {active && <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full gradient-accent" />}
-        <span className="flex w-3.5 shrink-0 items-center justify-center">
-          {t.status !== "idle" ? (
-            <StatusDot status={t.status} />
-          ) : t.mode === "team" ? (
-            <Users size={12} className="text-faint" />
-          ) : unread ? (
-            <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-          ) : (
-            <span className="h-1 w-1 rounded-full bg-faint/50" />
-          )}
-        </span>
+        {(t.status !== "idle" || t.mode === "team" || unread) && (
+          <span className="flex w-3.5 shrink-0 items-center justify-center">
+            {t.status !== "idle" ? <StatusDot status={t.status} /> : t.mode === "team" ? <Users size={12} className="text-faint" /> : <span className="h-1.5 w-1.5 rounded-full bg-accent-2" />}
+          </span>
+        )}
         {editing ? (
           <input
             ref={inputRef}
@@ -298,11 +290,11 @@ function ProjectSwitcher() {
           <button
             onClick={toggle}
             className={cn(
-              "flex h-9 w-full items-center gap-2 rounded-lg border border-line bg-elev px-2 text-left transition-colors hover:bg-hover",
+              "flex h-9 w-full items-center gap-2 rounded-lg bg-elev px-2 text-left transition-colors hover:bg-hover",
               open && "bg-hover",
             )}
           >
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-accent/15 text-[11px] font-bold uppercase text-accent">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-hover text-[11px] font-medium uppercase text-fg">
               {project?.name?.[0] ?? <FolderOpen size={12} />}
             </span>
             <span className="min-w-0 flex-1">
@@ -315,7 +307,7 @@ function ProjectSwitcher() {
       >
         {(close) => (
           <div className="flex flex-col">
-            {ordered.length > 0 && <div className="px-2 pb-1 pt-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-faint">Projects</div>}
+            {ordered.length > 0 && <div className="px-2 pb-1 pt-1.5 text-[10.5px] font-medium text-faint">Projects</div>}
             <div className="max-h-[300px] overflow-auto">
               {ordered.map((p) => (
                 <div key={p.id} className="group relative">
@@ -418,7 +410,7 @@ function SidebarFooter() {
         {conn === "connecting" ? (
           <Spinner className="h-2.5 w-2.5 border" />
         ) : (
-          <span className={cn("h-2 w-2 rounded-full", conn === "open" ? "bg-ok shadow-[0_0_6px] shadow-ok/60" : "bg-err")} />
+          <span className={cn("h-2 w-2 rounded-full", conn === "open" ? "bg-ok" : "bg-err")} />
         )}
         {conn === "open" ? "Online" : conn === "connecting" ? "Connecting" : "Offline"}
       </div>

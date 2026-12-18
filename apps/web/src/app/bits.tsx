@@ -7,7 +7,7 @@ export function StatusDot({ status, className }: { status: ThreadStatus; classNa
   if (status === "idle") return null;
   return (
     <span className={cn("relative inline-flex h-2 w-2 shrink-0", className)} title={statusLabel(status)}>
-      {status === "running" && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent-2 opacity-60" />}
+      {status === "running" && <span className="hidden" />}
       <span
         className={cn(
           "relative inline-flex h-2 w-2 rounded-full",
@@ -30,7 +30,7 @@ export function AvatarStack({ agents, max = 4, size = 20 }: { agents: AgentProfi
   return (
     <div className="flex items-center -space-x-1.5">
       {shown.map((a) => (
-        <span key={a.id} title={`${a.name} · ${a.role}`} className="rounded-full ring-2 ring-panel">
+        <span key={a.id} title={`${a.name} · ${a.role}`} className="rounded-md ring-2 ring-panel">
           <AgentAvatar avatar={a.avatar} color={a.color} size={size} />
         </span>
       ))}
@@ -48,7 +48,7 @@ export function AvatarStack({ agents, max = 4, size = 20 }: { agents: AgentProfi
 
 export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <kbd className={cn("inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-line bg-elev px-1 font-sans text-[10px] font-medium text-faint", className)}>
+    <kbd className={cn("inline-flex h-[18px] min-w-[18px] items-center justify-center rounded bg-hover px-1 font-sans text-[10px] font-medium text-faint", className)}>
       {children}
     </kbd>
   );

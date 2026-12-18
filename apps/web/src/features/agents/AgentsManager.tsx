@@ -90,7 +90,7 @@ export function AgentsManager() {
       </div>
 
       {/* defaults */}
-      <div className="grid grid-cols-2 gap-3 rounded-xl border border-line bg-panel p-4">
+      <div className="grid grid-cols-2 gap-3 rounded-xl bg-panel p-4">
         <div>
           <Label hint="Answers in solo chats when no agent is picked">
             <span className="inline-flex items-center gap-1">
@@ -106,7 +106,7 @@ export function AgentsManager() {
             <option value="">— First enabled agent —</option>
             {agents.map((a) => (
               <option key={a.id} value={a.id} disabled={!a.enabled}>
-                {a.avatar} {a.name} · {roleLabel(a.role)}
+                {a.name} · {roleLabel(a.role)}
               </option>
             ))}
           </Select>
@@ -126,7 +126,7 @@ export function AgentsManager() {
             <option value="">— First orchestrator —</option>
             {agents.map((a) => (
               <option key={a.id} value={a.id} disabled={!a.enabled}>
-                {a.avatar} {a.name} · {roleLabel(a.role)}
+                {a.name} · {roleLabel(a.role)}
               </option>
             ))}
           </Select>
@@ -182,7 +182,7 @@ export function AgentsManager() {
               <div
                 key={a.id}
                 className={cn(
-                  "group flex flex-col gap-2 rounded-xl border border-line bg-panel p-3 transition-colors hover:border-accent/40",
+                  "group flex flex-col gap-2 rounded-xl bg-panel p-3 transition-colors",
                   !a.enabled && "opacity-60",
                 )}
               >
@@ -354,7 +354,7 @@ function TemplatePicker({ open, onClose, existing }: { open: boolean; onClose():
                     return n;
                   })
                 }
-                className={cn("flex items-start gap-2.5 rounded-lg border p-2.5 text-left transition-colors", on ? "border-accent bg-accent/10" : "border-line bg-elev hover:bg-hover")}
+                className={cn("flex items-start gap-2.5 rounded-lg border p-2.5 text-left transition-colors", on ? "border-accent bg-accent/10" : "border-transparent bg-elev hover:bg-hover")}
               >
                 <AgentAvatar avatar={t.avatar} color={t.color} size={30} />
                 <div className="min-w-0 flex-1">

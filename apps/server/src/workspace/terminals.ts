@@ -139,11 +139,14 @@ export class TerminalManager {
 
   killAll(): void {
     for (const t of [...this.terms.values()]) {
+      const pid = t.pty.pid;
       try {
         t.pty.kill();
       } catch {
         /* ignore */
       }
+      if (process.platform === "win32") killTree(pid);
+      if (t.timer) clearTimeout(t.timer);
     }
     this.terms.clear();
   }

@@ -49,7 +49,7 @@ export const ThinkingPart = memo(function ThinkingPart({ part, streaming }: { pa
         {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3 opacity-60 group-hover:opacity-100" />}
       </button>
       {open && (
-        <div className="chat-scroll mt-1 max-h-72 overflow-auto border-l-2 border-line pl-3 text-[12.5px] italic text-muted whitespace-pre-wrap">{part.text || "…"}</div>
+        <div className="chat-scroll mt-1 max-h-72 overflow-auto border-l border-line pl-3 text-[12.5px] italic text-muted whitespace-pre-wrap">{part.text || "…"}</div>
       )}
     </div>
   );
@@ -72,16 +72,16 @@ const FAMILY_ICON: Record<ToolFamily, typeof Wrench> = {
 };
 
 const FAMILY_TINT: Record<ToolFamily, string> = {
-  read: "text-sky-400",
-  edit: "text-amber-400",
-  bash: "text-emerald-400",
-  grep: "text-violet-400",
-  web: "text-cyan-400",
-  drive: "text-yellow-400",
-  delegate: "text-pink-400",
-  mcp: "text-indigo-400",
-  git: "text-orange-400",
-  todo: "text-teal-400",
+  read: "text-muted",
+  edit: "text-muted",
+  bash: "text-muted",
+  grep: "text-muted",
+  web: "text-muted",
+  drive: "text-muted",
+  delegate: "text-muted",
+  mcp: "text-muted",
+  git: "text-muted",
+  todo: "text-muted",
   other: "text-muted",
 };
 
@@ -142,11 +142,12 @@ export const ToolCallPart = memo(function ToolCallPart({ part, approval }: { par
   return (
     <div
       className={cn(
-        "my-1 overflow-hidden rounded-lg border bg-panel/60 text-[12px] transition-colors",
-        part.status === "awaiting-approval" ? "border-warn/40" : part.status === "error" || part.isError ? "border-err/30" : "border-line",
+        "my-0.5 overflow-hidden rounded-md text-[12px]",
+        expanded && "bg-panel",
+        part.status === "awaiting-approval" && "bg-warn/8",
       )}
     >
-      <button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full min-w-0 items-center gap-2 px-2.5 py-1.5 text-left hover:bg-hover/60">
+      <button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full min-w-0 items-center gap-2 px-2 py-1 text-left hover:bg-hover/60">
         <Icon className={cn("h-3.5 w-3.5 shrink-0", FAMILY_TINT[fam])} />
         <span className="shrink-0 font-medium text-fg">{prettyToolName(part.tool)}</span>
         <span className={cn("min-w-0 flex-1 truncate font-mono text-[11.5px] text-muted", live && "chat-shimmer")}>{summary}</span>
@@ -168,7 +169,7 @@ export const ToolCallPart = memo(function ToolCallPart({ part, approval }: { par
             <>
               {inputText && !(isBash && summary && inputText.length < 400 && open === false) && (
                 <div className="relative">
-                  <div className="flex items-center justify-between px-2.5 pt-1.5 text-[10px] uppercase tracking-wide text-faint">
+                  <div className="flex items-center justify-between px-2.5 pt-1.5 text-[10px] text-faint">
                     <span>Input</span>
                     <CopyButton text={inputText} />
                   </div>
@@ -177,7 +178,7 @@ export const ToolCallPart = memo(function ToolCallPart({ part, approval }: { par
               )}
               {(output || live) && (
                 <div className="border-t border-line/50">
-                  <div className="flex items-center justify-between px-2.5 pt-1.5 text-[10px] uppercase tracking-wide text-faint">
+                  <div className="flex items-center justify-between px-2.5 pt-1.5 text-[10px] text-faint">
                     <span>{part.isError || part.status === "error" ? "Error" : "Output"}</span>
                     {output && <CopyButton text={output} />}
                   </div>
@@ -228,9 +229,9 @@ export const DiffPart = memo(function DiffPart({ part }: { part: PartOf<"diff"> 
   const name = part.path.split("/").pop();
   const dir = part.path.slice(0, part.path.length - (name?.length ?? 0));
   return (
-    <div className="my-1.5 overflow-hidden rounded-lg border border-line bg-panel/60 text-[12px]">
-      <button type="button" onClick={() => openFile(part.path, { diff: true })} className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left hover:bg-hover/60" title="Open diff in editor">
-        <FileDiff className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+    <div className="my-1.5 overflow-hidden rounded-lg bg-panel/60 text-[12px]">
+      <button type="button" onClick={() => openFile(part.path, { diff: true })} className="flex w-full items-center gap-2 px-2 py-1 text-left hover:bg-hover/60" title="Open diff in editor">
+        <FileDiff className="h-3.5 w-3.5 shrink-0 text-muted" />
         <span className="min-w-0 truncate font-mono text-[11.5px]">
           <span className="text-faint">{dir}</span>
           <span className="text-fg">{name}</span>
@@ -272,7 +273,7 @@ export const DiffPart = memo(function DiffPart({ part }: { part: PartOf<"diff"> 
 export function Favicon({ url, className }: { url: string; className?: string }) {
   const [err, setErr] = useState(false);
   const host = hostOf(url);
-  if (isGoogleUrl(url)) return <HardDrive className={cn("h-3.5 w-3.5 text-yellow-400", className)} />;
+  if (isGoogleUrl(url)) return <HardDrive className={cn("h-3.5 w-3.5 text-muted", className)} />;
   if (err || !host) return <Globe className={cn("h-3.5 w-3.5 text-muted", className)} />;
   return <img src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32`} alt="" className={cn("h-3.5 w-3.5 rounded-sm", className)} onError={() => setErr(true)} />;
 }
@@ -329,7 +330,7 @@ export function AttachmentPart({ part }: { part: PartOf<"attachment"> }) {
   const url = attachmentUrl(part.attachmentId);
   if (part.mime.startsWith("image/")) {
     return (
-      <a href={url} target="_blank" rel="noreferrer" className="inline-block overflow-hidden rounded-lg border border-line bg-elev hover:border-accent/60" title={`${part.name} · ${fmtBytes(part.size)}`}>
+      <a href={url} target="_blank" rel="noreferrer" className="inline-block overflow-hidden rounded-lg bg-elev" title={`${part.name} · ${fmtBytes(part.size)}`}>
         <img src={url} alt={part.name} loading="lazy" className="block max-h-48 max-w-[280px] object-contain" />
       </a>
     );
@@ -339,7 +340,7 @@ export function AttachmentPart({ part }: { part: PartOf<"attachment"> }) {
       href={url}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex max-w-[260px] items-center gap-2 rounded-lg border border-line bg-elev px-2.5 py-1.5 text-[12px] hover:border-accent/60"
+      className="inline-flex max-w-[260px] items-center gap-2 rounded-lg bg-elev px-2.5 py-1.5 text-[12px]"
     >
       <Paperclip className="h-3.5 w-3.5 shrink-0 text-muted" />
       <span className="truncate text-fg">{part.name}</span>
@@ -377,7 +378,7 @@ export function TaskRefPart({ taskId }: { taskId: ID }) {
     <button
       type="button"
       onClick={() => setRightPanel("tasks")}
-      className="my-0.5 mr-1 inline-flex max-w-full items-center gap-1.5 rounded-md border border-line bg-elev px-2 py-1 text-[12px] hover:border-accent/50"
+      className="my-0.5 mr-1 inline-flex max-w-full items-center gap-1.5 rounded-md bg-elev px-2 py-1 text-[12px]"
       title={task?.description}
     >
       <ListTodo className={cn("h-3.5 w-3.5 shrink-0", TASK_TONE[task?.status ?? "todo"])} />
@@ -385,7 +386,7 @@ export function TaskRefPart({ taskId }: { taskId: ID }) {
       {task && <span className={cn("shrink-0 text-[10.5px]", TASK_TONE[task.status])}>{task.status.replace("_", " ")}</span>}
       {assignee && (
         <span className="shrink-0 text-[11px] text-muted">
-          → {assignee.avatar} {assignee.name}
+          → {assignee.name}
         </span>
       )}
     </button>

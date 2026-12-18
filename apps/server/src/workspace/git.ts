@@ -23,7 +23,8 @@ export class GitOps {
       maxConcurrentProcesses: 4,
       trimmed: false,
       config: ["core.quotepath=false", "color.ui=false"],
-    }).env({ ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" } as Record<string, string>);
+      allowEnvironment: ["GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS", "LC_ALL"],
+    }).env(gitEnv());
   }
 
   async isRepo(): Promise<boolean> {
@@ -230,6 +231,28 @@ export class GitOps {
   async init(): Promise<void> {
     await this.git().init();
   }
+}
+
+let gitEnvCache: Record<string, string> | undefined;
+/**
+ * Environment for git child processes. Inherited GIT_* variables are dropped: GIT_DIR / GIT_WORK_TREE /
+ * GIT_INDEX_FILE would point git at the wrong repository, and simple-git refuses to run at all when
+ * GIT_EDITOR / GIT_ASKPASS / GIT_SSH_COMMAND etc. are present (e.g. when HipIDE is started from a git hook
+ * or an editor terminal).
+ */
+function gitEnv(): Record<string, string> {
+  if (gitEnvCache) return gitEnvCache;
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v === undefined || /^GIT_/i.test(k)) continue;
+    if (/^(EDITOR|VISUAL|PAGER|SSH_ASKPASS)$/i.test(k)) continue;
+    env[k] = v;
+  }
+  env.GIT_TERMINAL_PROMPT = "0";
+  env.GIT_OPTIONAL_LOCKS = "0";
+  env.LC_ALL = "C";
+  gitEnvCache = env;
+  return env;
 }
 
 function joinPatches(a: string, b: string): string {

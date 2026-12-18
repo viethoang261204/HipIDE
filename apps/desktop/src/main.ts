@@ -52,6 +52,13 @@ function writePrefs(p: Prefs) {
   }
 }
 
+/** Self-contained server shipped with the installed app (see build-server.mjs), null when running from the repo. */
+function bundledServer(): { dir: string; node: string; web: string } | null {
+  if (!app.isPackaged) return null;
+  const dir = path.join(process.resourcesPath, "server");
+  return existsSync(path.join(dir, "dist", "index.mjs")) ? { dir, node: path.join(dir, isWin ? "node.exe" : "node"), web: path.join(process.resourcesPath, "web") } : null;
+}
+
 const isRepo = (p: string) => existsSync(path.join(p, "apps", "server", "src", "index.ts")) && existsSync(path.join(p, "pnpm-workspace.yaml"));
 
 /** Locate the HipIDE monorepo (server sources + node_modules). */
@@ -133,17 +140,13 @@ async function waitHealthy(url: string, timeoutMs: number): Promise<boolean> {
 // ───────────────────────── splash ─────────────────────────
 
 function splashHtml(status: string) {
-  const bg = "#0b0d12";
+  const logo = readFileSync(path.join(assetsDir, "logo-mark.png")).toString("base64");
   return `<!doctype html><html><head><meta charset="utf-8"><style>
-  html,body{margin:0;height:100%;background:${bg};color:#e6e9f2;font-family:Inter,"Segoe UI",system-ui,sans-serif;-webkit-app-region:drag;user-select:none}
-  .w{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px}
-  .logo{width:64px;height:64px;border-radius:16px;background:linear-gradient(135deg,#7c5cff,#22d3ee);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:30px;color:#fff;box-shadow:0 10px 40px #7c5cff55}
-  .t{font-size:18px;font-weight:600;letter-spacing:.2px}
-  .s{font-size:12px;color:#8b93a7;min-height:16px;text-align:center;max-width:320px}
-  .bar{width:180px;height:3px;border-radius:3px;background:#1e2330;overflow:hidden}
-  .bar i{display:block;height:100%;width:40%;border-radius:3px;background:linear-gradient(90deg,#7c5cff,#22d3ee);animation:m 1.2s ease-in-out infinite}
-  @keyframes m{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
-  </style></head><body><div class="w"><div class="logo">H</div><div class="t">HipIDE</div><div class="bar"><i></i></div><div class="s" id="s">${status}</div></div></body></html>`;
+  html,body{margin:0;height:100%;background:#191a1d;color:#e4e5e8;font-family:"Segoe UI",system-ui,sans-serif;-webkit-app-region:drag;user-select:none}
+  .w{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px}
+  img{width:190px}
+  .s{font-size:12px;color:#a0a3ab;min-height:16px;text-align:center;max-width:320px}
+  </style></head><body><div class="w"><img alt="HipIDE" src="data:image/png;base64,${logo}"><div class="s" id="s">${status}</div></div></body></html>`;
 }
 
 function showSplash(status: string) {
@@ -155,7 +158,7 @@ function showSplash(status: string) {
     movable: true,
     show: false,
     center: true,
-    backgroundColor: "#0b0d12",
+    backgroundColor: "#191a1d",
     icon: path.join(assetsDir, "icon.png"),
     webPreferences: { sandbox: true, contextIsolation: true },
   });
@@ -215,7 +218,7 @@ function nodeBinary(): string {
   return isWin ? "node.exe" : "node";
 }
 
-async function startServer(repo: string, webDist: string): Promise<string | null> {
+async function startServer(repo: string | null, webDist: string): Promise<string | null> {
   // Reuse an already running HipIDE server (CLI / VS Code extension) on the default port
   const envPort = Number(process.env.HIPIDE_PORT) || DEFAULT_PORT;
   const existing = `http://${HOST}:${envPort}`;
@@ -223,20 +226,22 @@ async function startServer(repo: string, webDist: string): Promise<string | null
 
   const port = await findFreePort(envPort);
   const url = `http://${HOST}:${port}`;
-  const serverDir = path.join(repo, "apps", "server");
+  const bundle = bundledServer();
+  const serverDir = bundle ? bundle.dir : path.join(repo!, "apps", "server");
+  const node = bundle ? bundle.node : nodeBinary();
   const logDir = path.join(app.getPath("userData"), "logs");
   mkdirSync(logDir, { recursive: true });
   serverLog = createWriteStream(path.join(logDir, "server.log"), { flags: "a" });
   serverLog.write(`\n──── ${new Date().toISOString()} starting server on ${url}\n`);
 
-  const check = spawnSync(nodeBinary(), ["--version"], { encoding: "utf8", windowsHide: true });
+  const check = spawnSync(node, ["--version"], { encoding: "utf8", windowsHide: true });
   if (check.status !== 0) {
     dialog.showErrorBox("HipIDE", "Không tìm thấy Node.js (cần Node 24+) trong PATH.\nCài Node.js hoặc đặt biến môi trường HIPIDE_NODE trỏ tới node.");
     return null;
   }
 
   setSplashStatus(`Đang khởi động server (cổng ${port})…`);
-  server = spawn(nodeBinary(), ["--import", "tsx", path.join("src", "index.ts")], {
+  server = spawn(node, bundle ? [path.join("dist", "index.mjs")] : ["--import", "tsx", path.join("src", "index.ts")], {
     cwd: serverDir,
     env: {
       ...process.env,
@@ -328,12 +333,12 @@ function createMainWindow(url: string) {
     minHeight: 560,
     show: false,
     title: "HipIDE",
-    backgroundColor: "#0b0d12",
+    backgroundColor: "#191a1d",
     icon: path.join(assetsDir, "icon.png"),
     titleBarStyle: "hidden",
     ...(isMac
       ? { trafficLightPosition: { x: 12, y: 12 } }
-      : { titleBarOverlay: { color: "#0b0d12", symbolColor: "#8b93a7", height: 36 } }),
+      : { titleBarOverlay: { color: "#191a1d", symbolColor: "#8b93a7", height: 36 } }),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -348,7 +353,7 @@ function createMainWindow(url: string) {
   wc.setWindowOpenHandler(({ url: target }) => {
     if (isInternal(target)) {
       // attachments / internal pages: open as a child window
-      return { action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, backgroundColor: "#0b0d12" } };
+      return { action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, backgroundColor: "#191a1d" } };
     }
     openExternal(target);
     return { action: "deny" };
@@ -463,7 +468,7 @@ ipcMain.handle("hipide:pickFolder", async () => {
 ipcMain.handle("hipide:setTitleBarTheme", (_e, theme: { color?: string; symbolColor?: string }) => {
   if (!mainWindow || isMac) return;
   try {
-    mainWindow.setTitleBarOverlay({ color: theme.color ?? "#0b0d12", symbolColor: theme.symbolColor ?? "#8b93a7", height: 36 });
+    mainWindow.setTitleBarOverlay({ color: theme.color ?? "#191a1d", symbolColor: theme.symbolColor ?? "#8b93a7", height: 36 });
   } catch {
     /* overlay not enabled */
   }
@@ -507,9 +512,10 @@ if (!app.requestSingleInstanceLock()) {
       const envPort = Number(process.env.HIPIDE_PORT) || DEFAULT_PORT;
       let url: string | null = (await healthy(`http://${HOST}:${envPort}`)) ? `http://${HOST}:${envPort}` : null;
       if (!url) {
-        const repo = await findRepo();
-        if (!repo) return app.quit();
-        const dist = await ensureWebBuilt(repo);
+        const bundle = bundledServer();
+        const repo = bundle ? null : await findRepo();
+        if (!bundle && !repo) return app.quit();
+        const dist = bundle ? bundle.web : await ensureWebBuilt(repo!);
         if (!dist) return app.quit();
         url = await startServer(repo, dist);
       }

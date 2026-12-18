@@ -388,7 +388,7 @@ function GitPanelInner({ projectId }: { projectId: ID }) {
         <div className="mt-2 border-t border-line pt-1">
           <button
             onClick={() => toggle("log")}
-            className="flex h-7 w-full items-center gap-1 px-2 text-[11px] font-semibold uppercase tracking-wide text-muted hover:text-fg"
+            className="flex h-7 w-full items-center gap-1 px-2 text-[11px] font-medium text-muted hover:text-fg"
           >
             {collapsed.log ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
             Commits gần đây
@@ -483,7 +483,7 @@ function Section({
   return (
     <div className="mb-1">
       <div className="group flex h-7 items-center pr-2 hover:bg-hover/50">
-        <button onClick={onToggle} className="flex h-full flex-1 items-center gap-1 px-2 text-[11px] font-semibold uppercase tracking-wide text-muted hover:text-fg">
+        <button onClick={onToggle} className="flex h-full flex-1 items-center gap-1 px-2 text-[11px] font-medium text-muted hover:text-fg">
           {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
           {title}
           <span className="ml-1 rounded-full bg-elev px-1.5 text-[10px] font-medium text-muted">{entries.length}</span>

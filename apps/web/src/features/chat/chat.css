@@ -1,16 +1,12 @@
 /* ───────── HipIDE chat feature styles ───────── */
 
+/* live text: a calm pulse */
 .chat-shimmer {
-  background: linear-gradient(90deg, var(--color-muted) 0%, var(--color-fg) 40%, var(--color-muted) 80%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: chat-shimmer 1.6s linear infinite;
+  animation: chat-live 1.8s ease-in-out infinite;
 }
-@keyframes chat-shimmer {
-  0% { background-position: 100% 0; }
-  100% { background-position: -100% 0; }
+@keyframes chat-live {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
 }
 
 .chat-row-static {
@@ -40,7 +36,7 @@
   animation: chat-fade 160ms ease-out;
 }
 @keyframes chat-fade {
-  from { opacity: 0; transform: translateY(4px); }
+  from { opacity: 0; }
   to { opacity: 1; transform: none; }
 }
 
@@ -82,7 +78,7 @@
 .chat-md blockquote {
   margin: 0.5em 0;
   padding: 0.1em 0.8em;
-  border-left: 3px solid var(--color-line);
+  border-left: 1px solid var(--color-line);
   color: var(--color-muted);
 }
 .chat-md hr { border: 0; border-top: 1px solid var(--color-line); margin: 1em 0; }
@@ -91,9 +87,8 @@
   font-family: var(--font-mono);
   font-size: 0.86em;
   padding: 0.1em 0.35em;
-  border-radius: 5px;
+  border-radius: 3px;
   background: var(--color-elev);
-  border: 1px solid var(--color-line);
 }
 .chat-md table {
   border-collapse: collapse;

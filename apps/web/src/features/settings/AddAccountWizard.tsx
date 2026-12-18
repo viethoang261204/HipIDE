@@ -98,9 +98,9 @@ function PathCard({ icon, title, desc, tags, onClick }: { icon: ReactNode; title
   return (
     <button
       onClick={onClick}
-      className="group flex flex-col items-start gap-2 rounded-xl border border-line bg-elev p-4 text-left transition-all hover:border-accent/60 hover:bg-hover"
+      className="group flex flex-col items-start gap-2 rounded-xl bg-elev p-4 text-left transition-all hover:bg-hover"
     >
-      <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-lg text-white">{icon}</span>
+      <span className="bg-accent flex h-9 w-9 items-center justify-center rounded-lg text-on-accent">{icon}</span>
       <span className="text-[13px] font-semibold text-fg">{title}</span>
       <span className="text-xs leading-relaxed text-muted">{desc}</span>
       <span className="mt-auto flex flex-wrap gap-1 pt-1">
@@ -167,7 +167,7 @@ function SubscriptionStep({ kind, setKind, onFlow, onDone }: { kind: ProviderKin
             }}
             className={cn(
               "flex flex-col items-start gap-1.5 rounded-xl border p-3 text-left transition-colors",
-              kind === s.kind ? "border-accent bg-accent/10" : "border-line bg-elev hover:bg-hover",
+              kind === s.kind ? "border-accent bg-accent/10" : "border-transparent bg-elev hover:bg-hover",
             )}
           >
             <ProviderLogo kind={s.kind} size={28} />
@@ -199,7 +199,7 @@ function SubscriptionStep({ kind, setKind, onFlow, onDone }: { kind: ProviderKin
         <button
           onClick={useExisting}
           disabled={!!busy}
-          className="flex w-full items-center gap-3 rounded-xl border border-line bg-elev p-3 text-left transition-colors hover:bg-hover disabled:opacity-60"
+          className="flex w-full items-center gap-3 rounded-xl bg-elev p-3 text-left transition-colors hover:bg-hover disabled:opacity-60"
         >
           {busy === "existing" ? <Spinner className="text-muted" /> : <Laptop className="h-4 w-4 text-muted" />}
           <div className="flex-1">
@@ -304,7 +304,7 @@ function LoginStep({ initial, onDone }: { initial: LoginFlow; onDone: () => void
         </div>
       </div>
 
-      <div className="whitespace-pre-wrap rounded-lg border border-line bg-elev p-3 text-xs leading-relaxed text-fg">{flow.instructions}</div>
+      <div className="whitespace-pre-wrap rounded-lg bg-elev p-3 text-xs leading-relaxed text-fg">{flow.instructions}</div>
 
       {flow.url && (
         <div className="space-y-1.5">
@@ -320,7 +320,7 @@ function LoginStep({ initial, onDone }: { initial: LoginFlow; onDone: () => void
 
       {flow.code && (
         <div className="rounded-xl border border-accent/40 bg-accent/5 p-3 text-center">
-          <div className="mb-1 text-[11px] uppercase tracking-wider text-muted">Device code</div>
+          <div className="mb-1 text-[11px] text-muted">Device code</div>
           <div className="flex items-center justify-center gap-2">
             <span className="select-all font-mono text-2xl font-bold tracking-[0.2em] text-fg">{flow.code}</span>
             <CopyButton text={flow.code} />
@@ -429,7 +429,7 @@ function ApiKeyStep({ onDone }: { onDone: () => void }) {
           <button
             key={k}
             onClick={() => setKind(k)}
-            className={cn("flex items-center gap-2 rounded-xl border p-2.5 text-left transition-colors", kind === k ? "border-accent bg-accent/10" : "border-line bg-elev hover:bg-hover")}
+            className={cn("flex items-center gap-2 rounded-xl border p-2.5 text-left transition-colors", kind === k ? "border-accent bg-accent/10" : "border-transparent bg-elev hover:bg-hover")}
           >
             <ProviderLogo kind={k} size={26} />
             <div className="min-w-0">
@@ -448,7 +448,7 @@ function ApiKeyStep({ onDone }: { onDone: () => void }) {
               <button
                 key={p.id}
                 onClick={() => setPreset(p.id)}
-                className={cn("h-7 rounded-lg border px-2.5 text-xs transition-colors", preset === p.id ? "border-accent bg-accent/15 text-fg" : "border-line bg-elev text-muted hover:text-fg")}
+                className={cn("h-7 rounded-lg border px-2.5 text-xs transition-colors", preset === p.id ? "border-accent bg-accent/15 text-fg" : "border-transparent bg-elev text-muted hover:text-fg")}
               >
                 {p.name}
               </button>
@@ -490,7 +490,7 @@ function ApiKeyStep({ onDone }: { onDone: () => void }) {
           {advanced ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />} Advanced options
         </button>
         {advanced && (
-          <div className="mt-2 space-y-1.5 rounded-lg border border-line bg-elev/50 p-2.5">
+          <div className="mt-2 space-y-1.5 rounded-lg bg-elev/50 p-2.5">
             <div className="text-[11px] text-faint">
               Key/value gửi cho provider. Ví dụ: {kind === "anthropic-api" ? <span className="font-mono">effort=high, maxTokens=32000</span> : <span className="font-mono">organization=org-…, header.X-Title=HipIDE</span>}
             </div>

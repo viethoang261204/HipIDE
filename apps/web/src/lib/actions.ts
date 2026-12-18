@@ -15,6 +15,11 @@ export function openThread(threadId: ID) {
   useApp.getState().setThread(threadId);
 }
 
+/** Back to the empty composer; the chat is created when the first message is sent. */
+export function startNewChat() {
+  useApp.getState().setThread(null);
+}
+
 export function enabledAgents(): AgentProfile[] {
   return dataStore.get().agents.filter((a) => a.enabled);
 }

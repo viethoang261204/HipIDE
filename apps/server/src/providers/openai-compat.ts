@@ -437,7 +437,7 @@ export function createOpenAICompatProvider(ctx: AppContext): Provider {
     let emitted = false;
     let streamUsage = opts.noStreamUsage !== "1";
 
-    const splitter = new ThinkSplitter(
+    const newSplitter = () => new ThinkSplitter(
       (s) => {
         text += s;
         emitted = true;
@@ -449,6 +449,7 @@ export function createOpenAICompatProvider(ctx: AppContext): Provider {
         onEvent({ type: "thinking_delta", text: s });
       },
     );
+    let splitter = newSplitter();
 
     const buildBody = (): Record<string, unknown> => {
       const body: Record<string, unknown> = { model: input.model, messages, stream: true };
@@ -498,7 +499,14 @@ export function createOpenAICompatProvider(ctx: AppContext): Provider {
     try {
       await withRetry(
         async (attempt) => {
-          if (attempt > 0) onEvent({ type: "activity", text: `Retrying request (attempt ${attempt + 1})…` });
+          if (attempt > 0) {
+            onEvent({ type: "activity", text: `Retrying request (attempt ${attempt + 1})…` });
+            // nothing was emitted by the failed attempt (shouldRetry guarantees it) → reset its partial state
+            splitter = newSplitter();
+            calls.length = 0;
+            finish = null;
+            usage = null;
+          }
           let stream: AsyncIterable<any>;
           try {
             stream = (await client.chat.completions.create(buildBody() as any, { signal })) as unknown as AsyncIterable<any>;

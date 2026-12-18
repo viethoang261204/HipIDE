@@ -1,36 +1,53 @@
 @import "tailwindcss";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-mono/400.css";
 
-/* HipIDE design tokens. Use these via Tailwind arbitrary values or the theme names below
-   (bg-bg, bg-panel, bg-elev, border-line, text-fg, text-muted, text-accent, ...). */
+/* HipIDE design tokens, taken from the logo: brushed steel on gunmetal.
+   Monochrome. `accent` is steel (primary actions, selection), `accent-2` is the only hue (links, running, toggles).
+   No gradients, glows or uppercase labels; separate areas by fill, use borders only where two equal fills meet. */
 @theme {
-  --color-bg: #0b0d12;
-  --color-panel: #11141b;
-  --color-elev: #171b24;
-  --color-hover: #1e2330;
-  --color-line: #262c3a;
-  --color-fg: #e6e9f2;
-  --color-muted: #8b93a7;
-  --color-faint: #5b6378;
-  --color-accent: #7c5cff;
-  --color-accent-2: #22d3ee;
-  --color-ok: #22c55e;
-  --color-warn: #f59e0b;
-  --color-err: #ef4444;
+  --color-bg: #191a1d;
+  --color-panel: #202125;
+  --color-elev: #292a2f;
+  --color-hover: #303237;
+  --color-line: #34363c;
+  --color-fg: #e4e5e8;
+  --color-muted: #a0a3ab;
+  --color-faint: #8a8d95;
+  --color-accent: #d5d8de;
+  --color-on-accent: #18191b;
+  --color-accent-2: #86a9d4;
+  --color-ok: #74b38a;
+  --color-warn: #d8a650;
+  --color-err: #e0736b;
 
-  --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
-  --radius-xl: 14px;
+  --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "Cascadia Code", Consolas, monospace;
+
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 5px;
+  --radius-xl: 6px;
+  --radius-2xl: 8px;
 }
 
 html.light {
-  --color-bg: #f7f8fb;
-  --color-panel: #ffffff;
-  --color-elev: #f1f3f8;
-  --color-hover: #e9ecf3;
-  --color-line: #dde1ea;
-  --color-fg: #141824;
-  --color-muted: #5d667b;
-  --color-faint: #9aa3b5;
+  --color-bg: #f3f4f5;
+  --color-panel: #e9eaec;
+  --color-elev: #ffffff;
+  --color-hover: #dcdee1;
+  --color-line: #d0d2d7;
+  --color-fg: #1d1e21;
+  --color-muted: #565961;
+  --color-faint: #696c74;
+  --color-accent: #2e3036;
+  --color-on-accent: #ffffff;
+  --color-accent-2: #2c5f9e;
+  --color-ok: #2a7346;
+  --color-warn: #8a5c0c;
+  --color-err: #b5352e;
 }
 
 html,
@@ -52,6 +69,24 @@ body {
   scrollbar-color: var(--color-line) transparent;
 }
 
-.gradient-accent {
-  background: linear-gradient(135deg, var(--color-accent), var(--color-accent-2));
+::selection {
+  background: color-mix(in srgb, var(--color-accent-2) 40%, transparent);
+}
+:focus-visible {
+  outline: 2px solid var(--color-accent-2);
+  outline-offset: -1px;
+}
+textarea:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

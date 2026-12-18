@@ -2,6 +2,7 @@
  * Minimal shared UI kit. FROZEN API during the parallel build (shell agent may restyle internals, not signatures).
  */
 import { forwardRef, useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { BookOpen, Bot, Brain, ChartColumn, Code, Compass, Cpu, Crown, FileText, FlaskConical, HardHat, Lightbulb, Package, Palette, Puzzle, Rocket, Ruler, ScanSearch, Search, Shield, Target, Wrench, Zap, type LucideIcon } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
@@ -22,10 +23,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
         size === "sm" && "h-7 px-2.5 text-xs",
         size === "md" && "h-8 px-3 text-[13px]",
         size === "icon" && "h-7 w-7",
-        variant === "primary" && "gradient-accent text-white hover:brightness-110",
-        variant === "secondary" && "bg-elev border border-line text-fg hover:bg-hover",
+        variant === "primary" && "bg-accent text-on-accent hover:bg-accent/85",
+        variant === "secondary" && "bg-elev text-fg hover:bg-hover",
         variant === "ghost" && "text-muted hover:text-fg hover:bg-hover",
-        variant === "danger" && "bg-err/15 text-err border border-err/30 hover:bg-err/25",
+        variant === "danger" && "bg-err/15 text-err hover:bg-err/25",
         className,
       )}
       {...rest}
@@ -71,12 +72,12 @@ export function Badge({ children, tone = "default", className }: { children: Rea
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium border",
-        tone === "default" && "bg-elev border-line text-muted",
-        tone === "ok" && "bg-ok/10 border-ok/30 text-ok",
-        tone === "warn" && "bg-warn/10 border-warn/30 text-warn",
-        tone === "err" && "bg-err/10 border-err/30 text-err",
-        tone === "accent" && "bg-accent/10 border-accent/30 text-accent",
+        "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium",
+        tone === "default" && "bg-elev text-muted",
+        tone === "ok" && "bg-ok/12 text-ok",
+        tone === "warn" && "bg-warn/12 text-warn",
+        tone === "err" && "bg-err/12 text-err",
+        tone === "accent" && "bg-accent/12 text-accent",
         className,
       )}
     >
@@ -98,7 +99,7 @@ export function Modal({ open, onClose, title, children, footer, width = 520 }: {
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onMouseDown={onClose}>
       <div className="max-h-[85vh] overflow-hidden flex flex-col rounded-xl border border-line bg-panel shadow-2xl" style={{ width }} onMouseDown={(e) => e.stopPropagation()}>
         {title && <div className="px-4 py-3 border-b border-line text-sm font-semibold">{title}</div>}
         <div className="p-4 overflow-auto">{children}</div>
@@ -110,12 +111,12 @@ export function Modal({ open, onClose, title, children, footer, width = 520 }: {
 
 export function Tabs<T extends string>({ value, onChange, items, className }: { value: T; onChange: (v: T) => void; items: Array<{ value: T; label: ReactNode }>; className?: string }) {
   return (
-    <div className={cn("flex items-center gap-0.5 rounded-lg bg-elev p-0.5 border border-line", className)}>
+    <div className={cn("flex items-center gap-0.5 rounded-lg bg-elev p-0.5", className)}>
       {items.map((it) => (
         <button
           key={it.value}
           onClick={() => onChange(it.value)}
-          className={cn("h-6 px-2.5 rounded-md text-xs font-medium transition-colors", value === it.value ? "bg-panel text-fg shadow" : "text-muted hover:text-fg")}
+          className={cn("h-6 px-2.5 rounded-md text-xs font-medium transition-colors", value === it.value ? "bg-hover text-fg" : "text-muted hover:text-fg")}
         >
           {it.label}
         </button>
@@ -134,13 +135,18 @@ export function Empty({ icon, title, children }: { icon?: ReactNode; title: Reac
   );
 }
 
-export function AgentAvatar({ avatar, color, size = 22, className }: { avatar: string; color: string; size?: number; className?: string }) {
+/** Stored avatars are emoji; known ones are drawn as line icons so the whole UI uses one icon style. */
+const AVATAR_ICONS: Record<string, LucideIcon> = {
+  "🤖": Bot, "🧠": Brain, "🦾": Cpu, "🛠️": Wrench, "🧪": FlaskConical, "🔍": Search, "🧭": Compass, "🎨": Palette, "📐": Ruler,
+  "📝": FileText, "🚀": Rocket, "⚡": Zap, "👑": Crown, "🎯": Target, "🧩": Puzzle, "📦": Package, "🛡️": Shield, "💡": Lightbulb,
+  "📚": BookOpen, "🕵️": ScanSearch, "👷": HardHat, "🧑‍💻": Code, "👨‍💻": Code, "📊": ChartColumn,
+};
+
+export function AgentAvatar({ avatar, size = 22, className }: { avatar: string; color?: string; size?: number; className?: string }) {
+  const Icon = AVATAR_ICONS[avatar];
   return (
-    <span
-      className={cn("inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white", className)}
-      style={{ width: size, height: size, background: color, fontSize: size * 0.5 }}
-    >
-      {avatar}
+    <span className={cn("inline-flex shrink-0 items-center justify-center rounded-md bg-hover font-medium text-fg", className)} style={{ width: size, height: size, fontSize: size * 0.5 }}>
+      {Icon ? <Icon size={Math.round(size * 0.58)} strokeWidth={1.75} /> : avatar}
     </span>
   );
 }

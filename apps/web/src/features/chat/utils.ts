@@ -176,5 +176,5 @@ export function toPrettyJson(v: unknown): string {
 }
 
 export function agentLabel(a: AgentProfile | undefined): string {
-  return a ? `${a.avatar} ${a.name}` : "Agent";
+  return a?.name ?? "Agent";
 }

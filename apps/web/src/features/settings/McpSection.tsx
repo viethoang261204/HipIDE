@@ -116,7 +116,7 @@ export function McpSection({ connectors }: { connectors: Connector[] }) {
             key={p.id}
             onClick={() => openWith(p.form)}
             title={p.desc}
-            className="flex items-center gap-1.5 rounded-lg border border-line bg-elev px-2.5 py-1.5 text-xs text-muted transition-colors hover:border-accent/50 hover:text-fg"
+            className="flex items-center gap-1.5 rounded-lg bg-elev px-2.5 py-1.5 text-xs text-muted transition-colors hover:text-fg"
           >
             <Plus className="h-3 w-3" />
             {p.name}

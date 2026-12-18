@@ -95,6 +95,22 @@ function describeError(err: unknown, model: string, account: AccountWithSecret):
   return err instanceof Error ? err.message : String(err);
 }
 
+/** 400 raised when replayed thinking blocks no longer match their conversation / model ("preserved thinking"). */
+const THINKING_BINDING_ERROR = /signature.*thinking|thinking.*signature|bound to a different (conversation|model)|redacted_thinking/i;
+
+/**
+ * Remove every thinking / redacted_thinking block (and the fallback markers that only validate them)
+ * from the history; text and tool_use blocks stay. One-time recovery, per the API docs.
+ */
+function stripReplayedThinking(messages: Anthropic.MessageParam[]): Anthropic.MessageParam[] {
+  const drop = new Set(["thinking", "redacted_thinking", "fallback"]);
+  return messages.map((m) => {
+    if (typeof m.content === "string") return m;
+    const content = m.content.filter((b) => !drop.has((b as { type: string }).type));
+    return { ...m, content: content.length ? content : [{ type: "text" as const, text: "(continued)" }] } as Anthropic.MessageParam;
+  });
+}
+
 // ───────────────────────── stream accumulation ─────────────────────────
 
 type Acc =
@@ -308,19 +324,30 @@ export function createAnthropicApiProvider(ctx: AppContext): Provider {
     const usage: UsageAcc = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     let costUsd: number | undefined = 0;
     let last: TurnResult | null = null;
+    let strippedThinking = false;
 
     try {
       for (let resume = 0; ; resume++) {
-        let turn: TurnResult;
-        try {
-          turn = await streamTurn(client, params, useFallbacks, signal, onEvent);
-        } catch (err) {
-          // Some keys/orgs/models may reject the fallbacks beta: retry once without it (before any output).
-          if (useFallbacks && err instanceof Anthropic.BadRequestError && /fallback|beta/i.test(err.message)) {
-            log.warn(`[anthropic-api] fallbacks rejected for ${model}, retrying without: ${err.message}`);
-            useFallbacks = false;
-            turn = await streamTurn(client, params, false, signal, onEvent);
-          } else throw err;
+        let turn: TurnResult | null = null;
+        // 400s are decided before any output, so a recovery retry never duplicates streamed deltas.
+        for (let attempt = 0; !turn; attempt++) {
+          try {
+            turn = await streamTurn(client, params, useFallbacks, signal, onEvent);
+          } catch (err) {
+            if (!(err instanceof Anthropic.BadRequestError) || attempt >= 2) throw err;
+            const msg = err.message;
+            if (!strippedThinking && THINKING_BINDING_ERROR.test(msg)) {
+              // Replayed thinking is bound to the system prompt / tools / earlier turns, which HipIDE may
+              // rebuild between runs (roster, links, model switch). Documented recovery: strip thinking, retry once.
+              log.warn(`[anthropic-api] replayed thinking rejected for ${model}, retrying without it: ${msg}`);
+              params.messages = stripReplayedThinking(params.messages);
+              strippedThinking = true;
+            } else if (useFallbacks && /fallback/i.test(msg)) {
+              // Some keys/orgs/models may reject the fallbacks beta: retry once without it.
+              log.warn(`[anthropic-api] fallbacks rejected for ${model}, retrying without: ${msg}`);
+              useFallbacks = false;
+            } else throw err;
+          }
         }
         last = turn;
         all.push(...turn.blocks);
@@ -460,7 +487,7 @@ export function createAnthropicApiProvider(ctx: AppContext): Provider {
       const first = page.data[0]?.id;
       return { ok: true, message: `Connected to Anthropic API${endpoint}${first ? ` (e.g. ${first})` : ""}.` };
     } catch (err) {
-      // Many relays don't implement /v1/models: fall back to a minimal 1-token request.
+      // Many relays don't implement /v1/models: fall back to a minimal (16-token) request.
       const recoverable = err instanceof Anthropic.NotFoundError || err instanceof Anthropic.PermissionDeniedError;
       if (!recoverable) return { ok: false, message: describeError(err, "", account) };
     }
@@ -468,7 +495,7 @@ export function createAnthropicApiProvider(ctx: AppContext): Provider {
     try {
       await client.messages.create({
         model,
-        max_tokens: 1,
+        max_tokens: 16,
         messages: [{ role: "user", content: "ping" }],
         ...(supportsEffort(model) ? { output_config: { effort: "low" as const } } : {}),
       });

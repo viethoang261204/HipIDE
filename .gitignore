@@ -7,3 +7,4 @@ out/
 .env.*
 *.vsix
 release/
+bundle/

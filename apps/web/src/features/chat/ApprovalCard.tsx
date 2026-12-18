@@ -48,7 +48,7 @@ export const ApprovalCard = memo(function ApprovalCard({ approval, first }: { ap
   const input = toPrettyJson(approval.input);
   const summary = approval.summary || toolSummary(approval.tool, approval.input);
   return (
-    <div className="chat-fade-in rounded-xl border border-warn/40 bg-warn/[0.06] p-3 shadow-[0_0_0_1px_rgba(245,158,11,0.05)]">
+    <div className="chat-fade-in rounded-xl bg-warn/10 p-3">
       <div className="flex items-start gap-2.5">
         <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
         <div className="min-w-0 flex-1">

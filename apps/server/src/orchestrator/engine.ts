@@ -34,6 +34,8 @@ const PERSIST_MS = 300;
 const DELTA_FLUSH_MS = 40;
 const ACTIVITY_MS = 400;
 const HISTORY_LIMIT = 1000;
+/** after cancellation, how long we wait for a provider / tool to wind down before abandoning it */
+const ABORT_GRACE_MS = 8_000;
 
 export const HOST_MCP_CATEGORIES = new Set(["orchestration", "web", "connector"]);
 
@@ -69,6 +71,44 @@ function truncate(s: string, max: number): string {
   const head = Math.floor(max * 0.7);
   const tail = max - head;
   return `${s.slice(0, head)}\n…[${s.length - max} chars truncated]…\n${s.slice(s.length - tail)}`;
+}
+
+/**
+ * Resolve with `p`, or – once `signal` aborts – after a grace period even if `p` never settles,
+ * so a provider/tool that ignores the AbortSignal cannot wedge a run slot forever.
+ */
+function raceAbort<T>(p: Promise<T>, signal: AbortSignal, onAbandon: () => T): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let timer: NodeJS.Timeout | null = null;
+    let settled = false;
+    const done = () => {
+      settled = true;
+      if (timer) clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      if (settled || timer) return;
+      timer = setTimeout(() => {
+        if (settled) return;
+        done();
+        resolve(onAbandon());
+      }, ABORT_GRACE_MS);
+    };
+    p.then(
+      (v) => {
+        if (settled) return;
+        done();
+        resolve(v);
+      },
+      (e) => {
+        if (settled) return;
+        done();
+        reject(e);
+      },
+    );
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 function addUsage(a: Usage | undefined, b: Usage): Usage {
@@ -422,6 +462,14 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
     }
   }
 
+  function safeAgentName(agentId: ID): string | null {
+    try {
+      return ctx.repos.agents.get(agentId)?.name ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   function postSystemMessage(threadId: ID, text: string) {
     try {
       const m = ctx.repos.messages.create({
@@ -472,6 +520,19 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
     return null;
   }
 
+  /**
+   * agent.model → account.defaultModel → first model. When the agent is running on a fallback
+   * account (not its own), its configured model is only kept if that account knows it.
+   */
+  function pickModel(agent: AgentProfile, account: AccountWithSecret): string {
+    const fallback = account.defaultModel || account.models?.[0]?.id || "";
+    if (!agent.model) return fallback;
+    if (agent.accountId && agent.accountId === account.id) return agent.model;
+    const known = account.models ?? [];
+    if (!known.length || known.some((m) => m.id === agent.model)) return agent.model;
+    return fallback || agent.model;
+  }
+
   // ───────────── run execution ─────────────
 
   async function execute(a: ActiveEntry): Promise<void> {
@@ -483,6 +544,7 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
     let activityTimer: NodeJS.Timeout | null = null;
     let pendingActivity: string | null = null;
     let lastActivityEmit = 0;
+    let notified = false;
 
     updateRun(run, { status: "running", startedAt: Date.now() });
     refreshThreadStatus(run.threadId);
@@ -521,6 +583,7 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
           run.threadId,
           `⚠️ ${agent.name} chưa có tài khoản AI để chạy. Hãy thêm tài khoản (API key hoặc đăng nhập Claude / ChatGPT / Gemini) trong Settings → Accounts, rồi gửi lại tin nhắn.\n(No AI account is connected – add one in Settings → Accounts.)`,
         );
+        notified = true;
         throw new Error("No connected account – add one in Settings");
       }
       let provider: Provider;
@@ -529,7 +592,7 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
       } catch (e) {
         throw new Error(`Provider "${account.kind}" is not available: ${errMsg(e)}`);
       }
-      const model = agent.model || account.defaultModel || account.models[0]?.id || "";
+      const model = pickModel(agent, account);
       if (!model && !provider.info.selfExecutesTools) throw new Error(`Account "${account.label}" has no model – pick one in the agent settings`);
 
       // mark task in progress
@@ -585,6 +648,9 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
           } catch {
             /* ignore */
           }
+        } else if (!notified) {
+          const name = safeAgentName(run.agentId);
+          postSystemMessage(run.threadId, `⚠️ ${name ? name + ": " : ""}${errorText}`);
         }
       }
     } finally {
@@ -683,12 +749,20 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
 
   /** call provider.run so that nothing it does can crash us; returns error message if any */
   async function callProvider(provider: Provider, input: RunInput, onEvent: (e: ProviderEvent) => void): Promise<void> {
-    await provider.run(input, (e) => {
-      try {
-        onEvent(e);
-      } catch (err) {
-        ctx.log.warn("provider event handler failed", err);
-      }
+    let abandoned = false;
+    const running = (async () =>
+      provider.run(input, (e) => {
+        if (abandoned) return;
+        try {
+          onEvent(e);
+        } catch (err) {
+          ctx.log.warn("provider event handler failed", err);
+        }
+      }))();
+    await raceAbort(running, input.signal, () => {
+      abandoned = true;
+      ctx.log.warn(`provider ${provider.info.kind} ignored cancellation; abandoning run ${input.meta.runId}`);
+      running.catch(() => undefined);
     });
   }
 
@@ -830,7 +904,7 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
     stream.updateToolPart(call.index, { status: "running" });
     args.setActivity(summarizeCall(tool, tool.name, call.input));
     try {
-      const result = await tool.execute(call.input ?? {}, {
+      const result = await raceAbort<Awaited<ReturnType<Tool["execute"]>>>(tool.execute(call.input ?? {}, {
         app: ctx,
         projectId: project.id,
         projectRoot: project.rootPath,
@@ -839,8 +913,10 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
         runId: run.id,
         callId: call.callId,
         signal,
-        onOutput: (chunk) => stream.appendToolOutput(call.index, chunk),
-      });
+        onOutput: (chunk) => {
+          if (!signal.aborted) stream.appendToolOutput(call.index, chunk);
+        },
+      }), signal, () => ({ content: "Cancelled", isError: true }));
       const content = typeof result?.content === "string" ? result.content : String(result?.content ?? "");
       const isError = !!result?.isError;
       stream.updateToolPart(call.index, {

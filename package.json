@@ -11,7 +11,8 @@
     "build": "pnpm --filter @hipide/web build",
     "start": "pnpm --filter @hipide/server start",
     "desktop": "pnpm --filter @hipide/desktop dev",
-    "typecheck": "pnpm -r --no-bail typecheck"
+    "typecheck": "pnpm -r --no-bail typecheck",
+    "desktop:dist": "pnpm build && pnpm --filter @hipide/desktop run dist"
   },
   "packageManager": "pnpm@10.32.1"
 }

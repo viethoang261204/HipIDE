@@ -136,6 +136,18 @@ export function killTree(pid: number | undefined): void {
   }
 }
 
+/** pids of running exec() children, killed when the server exits */
+const running = new Set<number>();
+let exitHookInstalled = false;
+function installExitHook(): void {
+  if (exitHookInstalled) return;
+  exitHookInstalled = true;
+  process.once("exit", () => {
+    for (const pid of running) killTree(pid);
+    running.clear();
+  });
+}
+
 export interface ExecOptions {
   cwd: string;
   timeoutMs?: number;
@@ -187,6 +199,12 @@ export function runCommand(command: string, opts: ExecOptions): Promise<ExecResu
       return;
     }
 
+    const pid = child.pid;
+    if (pid) {
+      installExitHook();
+      running.add(pid);
+    }
+
     // keep head + tail when the output exceeds the cap
     const half = EXEC_OUTPUT_CAP / 2;
     let head = "";
@@ -232,6 +250,7 @@ export function runCommand(command: string, opts: ExecOptions): Promise<ExecResu
     const finish = (code: number | null, extra?: string) => {
       if (settled) return;
       settled = true;
+      if (pid) running.delete(pid);
       clearTimeout(timer);
       opts.signal?.removeEventListener("abort", onAbort);
       push(outDec.end());

@@ -4,6 +4,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { attachmentToBlocks } from "./links.ts";
 import type { AgentProfile, AgentRun, ContentPart, ID, Message, Project, Task, TaskStatus, Thread } from "@hipide/shared";
 import type { AppContext } from "../core/context.ts";
 import { RpcError } from "../core/context.ts";
@@ -29,16 +30,9 @@ const ACTIVE_RUN = new Set(["queued", "running", "waiting-approval"]);
 
 const HISTORY_BUDGET = 150_000;
 const IMAGE_COST = 3_000;
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_TEXT_ATTACHMENT_BYTES = 400 * 1024;
 const MAX_TEXT_ATTACHMENT_CHARS = 60_000;
 const IMAGE_RECENT_MESSAGES = 8;
 
-const TEXT_EXT = new Set([
-  ".txt", ".md", ".markdown", ".json", ".jsonc", ".yaml", ".yml", ".toml", ".ini", ".env", ".csv", ".tsv", ".xml", ".html", ".htm",
-  ".css", ".scss", ".less", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".py", ".rb", ".go", ".rs", ".java", ".kt", ".swift", ".c",
-  ".h", ".cpp", ".hpp", ".cs", ".php", ".sh", ".bash", ".ps1", ".bat", ".sql", ".vue", ".svelte", ".log", ".gradle", ".dart", ".lua",
-]);
 
 /** Internal API used by team-tools.ts (superset of TeamCoordinator). */
 export interface TeamInternal extends TeamCoordinator {
@@ -533,7 +527,7 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
       .sort((a, b) => Number(thread.participantAgentIds.includes(b.id)) - Number(thread.participantAgentIds.includes(a.id)))
       .map((a) => {
         const run = runs.find((r) => r.agentId === a.id && ACTIVE_RUN.has(r.status));
-        const tags = [a.role];
+        const tags: string[] = [a.role];
         if (thread.mode === "team" && a.id === lead) tags.push("lead");
         if (a.id === selfId) tags.push("you");
         if (!thread.participantAgentIds.includes(a.id)) tags.push("not in thread");
@@ -780,39 +774,14 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
   }
 
   function renderAttachment(p: Extract<ContentPart, { type: "attachment" }>, allowImages: boolean): ProviderBlock[] {
-    const att = safe(() => ctx.repos.attachments.get(p.attachmentId));
-    const name = p.name || att?.name || "file";
-    const mime = (p.mime || att?.mime || "application/octet-stream").toLowerCase();
-    const size = p.size ?? att?.size ?? 0;
-    const note = (msg: string): ProviderBlock[] => [{ type: "text", text: `<attachment name="${attr(name)}" mime="${attr(mime)}" size="${size}">${msg}</attachment>` }];
-    if (!att || !att.path) return note("(file not found on the server)");
+    const isImage = /^image\//i.test(p.mime || "");
+    if (isImage && !allowImages) {
+      return [{ type: "text", text: `[Attached image: ${p.name} – from earlier in the conversation, omitted to save context]` }];
+    }
     try {
-      if (/^image\/(png|jpe?g|gif|webp)$/.test(mime)) {
-        if (!allowImages) return note("(image from earlier in the conversation, omitted)");
-        if (size > MAX_IMAGE_BYTES) return note("(image too large to include)");
-        const data = fs.readFileSync(att.path);
-        return [
-          { type: "text", text: `<attachment name="${attr(name)}" mime="${attr(mime)}">(image below)</attachment>` },
-          { type: "image", mime: mime === "image/jpg" ? "image/jpeg" : mime, dataBase64: data.toString("base64") },
-        ];
-      }
-      const ext = path.extname(name).toLowerCase();
-      const textual = mime.startsWith("text/") || /json|xml|yaml|toml|javascript|typescript|csv|markdown|x-sh|sql/.test(mime) || TEXT_EXT.has(ext);
-      if (textual) {
-        const fd = fs.openSync(att.path, "r");
-        try {
-          const len = Math.min(fs.fstatSync(fd).size, MAX_TEXT_ATTACHMENT_BYTES);
-          const buf = Buffer.alloc(len);
-          fs.readSync(fd, buf, 0, len, 0);
-          const content = clip(buf.toString("utf8"), MAX_TEXT_ATTACHMENT_CHARS);
-          return [{ type: "text", text: `<attachment name="${attr(name)}" mime="${attr(mime)}">\n${content}\n</attachment>` }];
-        } finally {
-          fs.closeSync(fd);
-        }
-      }
-      return note(`(binary file, ${size} bytes; content not included)`);
+      return attachmentToBlocks(ctx, p).map((b) => (b.type === "text" ? { type: "text" as const, text: clip(b.text, MAX_TEXT_ATTACHMENT_CHARS) } : b));
     } catch (e) {
-      return note(`(could not read file: ${(e as Error).message})`);
+      return [{ type: "text", text: `[Attachment: ${p.name} – could not read file: ${(e as Error).message}]` }];
     }
   }
 
@@ -832,7 +801,10 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
           } else if (!task.result?.trim() && outcome.finalText?.trim()) {
             task = updateTask(task.id, { result: clip(outcome.finalText.trim(), 8000) });
           }
-          if (SETTLED.includes(task.status)) onTaskSettled(task, run.id, depth + 1, false);
+          if (run.status === "cancelled") {
+            // stopped by the user: don't cascade to dependents or wake the delegator
+            handled.add(task.id);
+          } else if (SETTLED.includes(task.status)) onTaskSettled(task, run.id, depth + 1, false);
           else scheduleReady(task.threadId, depth + 1);
         }
       }

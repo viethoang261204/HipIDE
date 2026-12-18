@@ -188,6 +188,7 @@ async function jsGrep(tctx: ToolContext, abs: string, isDir: boolean, o: GrepOpt
     if (isBinaryBuffer(buf)) continue;
     const rel = relOf(tctx.projectRoot, f);
     const lines = buf.toString("utf8").split(/\r?\n/);
+    if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
     if (o.mode === "files") {
       if (lines.some((l) => re.test(l))) results.push(rel);
       continue;

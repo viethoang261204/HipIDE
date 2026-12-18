@@ -129,7 +129,7 @@ export function TaskDetail({
                 <option value="">Unassigned</option>
                 {assignable.map(({ agent, inThread }) => (
                   <option key={agent.id} value={agent.id}>
-                    {agent.avatar} {agent.name}
+                    {agent.name}
                     {inThread ? "" : " (not in thread)"}
                   </option>
                 ))}
@@ -157,7 +157,7 @@ export function TaskDetail({
 
           <section>
             <div className="mb-1 flex items-center gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-faint">Description</span>
+              <span className="text-[11px] font-medium text-faint">Description</span>
               {!editing && (
                 <button className="ml-auto text-faint hover:text-fg" onClick={() => setEditing(true)} title="Edit">
                   <Pencil className="h-3 w-3" />
@@ -203,7 +203,7 @@ export function TaskDetail({
 
           {task.result && (
             <section>
-              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-faint">Result</div>
+              <div className="mb-1 text-[11px] font-medium text-faint">Result</div>
               <div className={cn("rounded-lg border bg-elev/60 p-2.5", task.status === "failed" ? "border-err/30" : "border-line")}>
                 <div className={markdownClass}>
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>{task.result}</ReactMarkdown>
@@ -213,7 +213,7 @@ export function TaskDetail({
           )}
 
           <section>
-            <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-faint">
+            <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-faint">
               <Link2 className="h-3 w-3" /> Depends on
               <button className="ml-auto font-normal normal-case text-faint hover:text-fg" onClick={() => setDepPicker((v) => !v)}>
                 {depPicker ? "done" : "edit"}
@@ -248,7 +248,7 @@ export function TaskDetail({
 
           {subtasks.length > 0 && (
             <section>
-              <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-faint">
+              <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-faint">
                 <GitBranch className="h-3 w-3" /> Sub-tasks
                 <Badge className="ml-1">
                   {subtasks.filter((s) => s.status === "done").length}/{subtasks.length}

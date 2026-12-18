@@ -1,4 +1,3 @@
-import fsSync from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import fg from "fast-glob";
@@ -87,6 +86,12 @@ export const readFileTool: Tool = {
 };
 
 // ---------------------------------------------------------------- write_file
+function countLines(s: string): number {
+  if (s === "") return 0;
+  const n = s.split("\n").length;
+  return s.endsWith("\n") ? n - 1 : n;
+}
+
 export const writeFileTool: Tool = {
   name: "write_file",
   category: "fs",
@@ -105,7 +110,7 @@ export const writeFileTool: Tool = {
     required: ["path", "content"],
     additionalProperties: false,
   },
-  summarize: (i) => `Write ${i?.path ?? "?"} (${typeof i?.content === "string" ? i.content.split("\n").length : 0} lines)`,
+  summarize: (i) => `Write ${i?.path ?? "?"} (${typeof i?.content === "string" ? countLines(i.content) : 0} lines)`,
   async execute(input, tctx) {
     const { abs, rel } = resolvePath(tctx, input?.path);
     const content = str(input?.content, "content");
@@ -121,7 +126,7 @@ export const writeFileTool: Tool = {
     await fsp.writeFile(abs, content, "utf8");
     emitFsChanged(tctx, [rel]);
     const d = unifiedDiff(rel, before, content);
-    const lines = content === "" ? 0 : content.split("\n").length;
+    const lines = countLines(content);
     const msg =
       before === null
         ? `Created ${rel} (${lines} lines).`
@@ -174,6 +179,15 @@ export const editFileTool: Tool = {
     const { abs, rel } = resolvePath(tctx, input?.path);
     // be lenient: accept a single {old_string,new_string} at top level too
     let edits: EditOp[] = input?.edits;
+    // some models send the array JSON-encoded as a string
+    if (typeof edits === "string") {
+      try {
+        edits = JSON.parse(edits);
+      } catch {
+        return fail('"edits" must be an array of {old_string, new_string, replace_all?} objects.');
+      }
+    }
+    if (edits && !Array.isArray(edits) && typeof edits === "object") edits = [edits as EditOp];
     if (!Array.isArray(edits) && typeof input?.old_string === "string") {
       edits = [{ old_string: input.old_string, new_string: input.new_string ?? "", replace_all: input.replace_all }];
     }
@@ -240,8 +254,15 @@ export const listDirTool: Tool = {
         out.push(`${indent}[unreadable: ${errMsg(e)}]`);
         return;
       }
-      const items = entries
-        .map((e) => ({ name: e.name, dir: e.isDirectory() || (e.isSymbolicLink() && isDirSync(path.join(dir, e.name))) }))
+      const typed = await Promise.all(
+        entries.map(async (e) => ({
+          name: e.name,
+          // symlinks: follow once to see whether they point at a directory (never recursed into, see below)
+          dir: e.isDirectory() || (e.isSymbolicLink() && !!(await statOrNull(path.join(dir, e.name)))?.isDirectory()),
+          link: e.isSymbolicLink(),
+        })),
+      );
+      const items = typed
         .filter((e) => !(e.dir && ALWAYS_SKIP.has(e.name)) && !ig.ignored(path.join(dir, e.name), e.dir))
         .sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1));
       for (const it of items) {
@@ -250,8 +271,8 @@ export const listDirTool: Tool = {
           return;
         }
         count++;
-        out.push(`${indent}${it.name}${it.dir ? "/" : ""}`);
-        if (it.dir && level < depth) await walk(path.join(dir, it.name), level + 1, indent + "  ");
+        out.push(`${indent}${it.name}${it.dir ? "/" : ""}${it.link ? " (symlink)" : ""}`);
+        if (it.dir && !it.link && level < depth) await walk(path.join(dir, it.name), level + 1, indent + "  ");
       }
     };
     await walk(abs, 1, "  ");
@@ -260,14 +281,6 @@ export const listDirTool: Tool = {
     return ok(out.join("\n"));
   },
 };
-
-function isDirSync(p: string): boolean {
-  try {
-    return fsSync.statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 // ---------------------------------------------------------------- glob
 const GLOB_LIMIT = 500;

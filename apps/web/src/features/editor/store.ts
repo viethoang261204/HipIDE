@@ -67,6 +67,10 @@ interface EditorState {
   quickOpen: boolean;
   searchOpen: boolean;
   searchFocusNonce: number;
+  /** path the explorer asked to open as a preview tab via useApp.openFile (consumed by EditorArea) */
+  previewHint: string | null;
+  /** "reveal in explorer" request */
+  explorerReveal: { path: string; nonce: number } | null;
 
   open(projectId: ID, path: string, opts?: { kind?: TabKind; preview?: boolean; line?: number; col?: number; endCol?: number }): void;
   close(projectId: ID, key: string): void;
@@ -83,6 +87,8 @@ interface EditorState {
   setQuickOpen(v: boolean): void;
   setSearchOpen(v: boolean): void;
   clearReveal(): void;
+  setPreviewHint(path: string | null): void;
+  revealInExplorer(path: string): void;
 }
 
 function updateProject(s: EditorState, projectId: ID, fn: (p: ProjectTabs) => ProjectTabs) {
@@ -107,6 +113,8 @@ export const useEditor = create<EditorState>()(
       quickOpen: false,
       searchOpen: false,
       searchFocusNonce: 0,
+      previewHint: null,
+      explorerReveal: null,
 
       open: (projectId, path, opts = {}) =>
         set((s) => {
@@ -214,6 +222,8 @@ export const useEditor = create<EditorState>()(
       setQuickOpen: (quickOpen) => set({ quickOpen }),
       setSearchOpen: (searchOpen) => set((s) => ({ searchOpen, searchFocusNonce: searchOpen ? s.searchFocusNonce + 1 : s.searchFocusNonce })),
       clearReveal: () => set({ reveal: null }),
+      setPreviewHint: (previewHint) => set({ previewHint }),
+      revealInExplorer: (path) => set({ explorerReveal: { path, nonce: Date.now() + Math.random() } }),
     }),
     {
       name: "hipide-editor",

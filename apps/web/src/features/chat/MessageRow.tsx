@@ -110,7 +110,7 @@ function UserMessage({ m, approvals }: { m: Message; approvals: Map<string, Appr
         </div>
       )}
       {text && (
-        <div className="max-w-[82%] rounded-2xl rounded-br-md border border-accent/25 bg-accent/[0.13] px-3.5 py-2 text-fg">
+        <div className="max-w-[82%] rounded-xl bg-elev px-3.5 py-2 text-fg">
           <Parts m={textOnly} approvals={approvals} tone="user" />
         </div>
       )}
@@ -136,8 +136,8 @@ function AgentMessage({ m, grouped, approvals }: { m: Message; grouped: boolean;
         {!grouped && (
           <div className="mb-0.5 flex h-5 min-w-0 items-center gap-1.5 text-[12px]">
             <span className="font-semibold text-fg">{agent?.name ?? "Agent"}</span>
-            {agent && <span className="text-[11px] text-muted">{ROLE_LABEL[agent.role] ?? agent.role}</span>}
-            {model && <span className="rounded border border-line bg-elev px-1 font-mono text-[10px] text-muted">{shortModel(model)}</span>}
+            {agent && (ROLE_LABEL[agent.role] ?? agent.role) !== agent.name && <span className="text-[11px] text-muted">{ROLE_LABEL[agent.role] ?? agent.role}</span>}
+            {model && <span className="rounded bg-elev px-1 font-mono text-[10px] text-muted">{shortModel(model)}</span>}
             {m.toAgentId && (
               <span className="inline-flex items-center gap-1 text-[11px] text-muted">
                 → <AgentName agentId={m.toAgentId} />
@@ -202,8 +202,8 @@ function SystemMessage({ m }: { m: Message }) {
   const text = plainText(m);
   const isErr = /^(error|lỗi)\b/i.test(text);
   return (
-    <div className="flex justify-center py-1.5">
-      <div className={cn("flex max-w-[85%] items-start gap-1.5 rounded-full px-3 py-1 text-[11.5px]", isErr ? "bg-err/10 text-err" : "bg-elev/70 text-muted")}>
+    <div className="flex py-1.5 pl-10">
+      <div className={cn("flex max-w-[85%] items-start gap-1.5 text-[12px]", isErr ? "text-err" : "text-muted")}>
         <Info className="mt-[2px] h-3 w-3 shrink-0" />
         <span className="whitespace-pre-wrap break-words">{text || "…"}</span>
       </div>

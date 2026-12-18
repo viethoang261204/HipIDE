@@ -3,7 +3,7 @@
 @keyframes hip-pop-in {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+    transform: translateY(-4px);
   }
   to {
     opacity: 1;
@@ -26,15 +26,6 @@
     transform: none;
   }
 }
-@keyframes hip-float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-6px);
-  }
-}
 
 .animate-in {
   animation: hip-pop-in 0.14s ease-out;
@@ -44,30 +35,6 @@
 }
 .animate-slide-down {
   animation: hip-slide-down 0.2s ease-out;
-}
-.animate-float {
-  animation: hip-float 5s ease-in-out infinite;
-}
-
-.text-gradient {
-  background: linear-gradient(135deg, #a78bfa, var(--color-accent-2));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.hip-glow {
-  background:
-    radial-gradient(600px 300px at 30% -10%, color-mix(in srgb, var(--color-accent) 22%, transparent), transparent 70%),
-    radial-gradient(500px 260px at 85% 0%, color-mix(in srgb, var(--color-accent-2) 14%, transparent), transparent 70%);
-}
-
-.hip-grid-bg {
-  background-image:
-    linear-gradient(to right, color-mix(in srgb, var(--color-line) 45%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in srgb, var(--color-line) 45%, transparent) 1px, transparent 1px);
-  background-size: 32px 32px;
-  mask-image: radial-gradient(ellipse at 50% 0%, black 20%, transparent 70%);
 }
 
 /* resizable separators: 1px line, wide invisible hit area */
@@ -99,7 +66,7 @@
 .hip-sep[data-separator="hover"],
 .hip-sep[data-separator="active"],
 .hip-sep[data-separator="focus"] {
-  background: var(--color-accent);
+  background: var(--color-accent-2);
 }
 
 /* cmdk palette */
@@ -108,15 +75,13 @@
   font-size: 11px;
   font-weight: 500;
   color: var(--color-faint);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 [cmdk-item] {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 7px 10px;
-  border-radius: 8px;
+  border-radius: 4px;
   font-size: 13px;
   color: var(--color-fg);
   cursor: pointer;

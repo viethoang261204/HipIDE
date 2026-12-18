@@ -148,7 +148,12 @@ function toolName(slug: string, tool: string): string {
   return `${full.slice(0, MAX_TOOL_NAME - 7)}_${hash}`;
 }
 
-/** On Windows, .cmd/.bat shims (npx, uvx via pip, pnpm...) cannot be spawned without a shell. */
+/**
+ * On Windows, .cmd/.bat shims (npx, pnpm, yarn...) cannot be spawned without a shell.
+ * Used for configs handed to CLI agents (they spawn with plain child_process). Our own client
+ * spawns through cross-spawn (inside the MCP SDK), which already resolves PATHEXT and escapes
+ * arguments for cmd.exe correctly, so it gets the original command.
+ */
 function resolveWindowsCommand(command: string, args: string[]): { command: string; args: string[] } {
   if (process.platform !== "win32") return { command, args };
   const ext = path.extname(command).toLowerCase();
@@ -171,8 +176,8 @@ function resolveWindowsCommand(command: string, args: string[]): { command: stri
   }
   const fext = found ? path.extname(found).toLowerCase() : "";
   if (found && (fext === ".exe" || fext === ".com")) return { command: found, args };
-  // .cmd / .bat / unknown → go through cmd.exe
-  return { command: process.env.ComSpec || "cmd.exe", args: ["/d", "/s", "/c", command, ...args] };
+  // .cmd / .bat / unknown → go through cmd (the form Claude Code / Codex document for Windows: cmd /c npx -y pkg)
+  return { command: "cmd", args: ["/c", command, ...args] };
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
@@ -327,7 +332,8 @@ export function createMcpManager(ctx: AppContext): McpManager {
 
     if (cfg.transport === "stdio") {
       const client = mk();
-      const { command, args } = resolveWindowsCommand(cfg.command!, cfg.args ?? []);
+      const command = cfg.command!;
+      const args = cfg.args ?? [];
       const env: Record<string, string> = {};
       for (const [k, v] of Object.entries(process.env)) if (typeof v === "string") env[k] = v;
       Object.assign(env, cfg.env ?? {});
@@ -601,7 +607,9 @@ export function createMcpManager(ctx: AppContext): McpManager {
             ? withTimeout(serial(c.id, () => doConnect(c.id)), CONNECT_TIMEOUT_MS * 2 + 5000, `MCP "${c.label}"`).catch((e) => {
                 ctx.log.warn(`mcp: refresh "${c.label}" failed`, (e as Error).message);
               })
-            : Promise.resolve(save(c.id, { status: "disconnected", statusMessage: "Disabled" })),
+            : Promise.resolve().then(() => {
+                if (c.status !== "disconnected" || c.statusMessage !== "Disabled") save(c.id, { status: "disconnected", statusMessage: "Disabled" });
+              }),
         ),
       );
     },

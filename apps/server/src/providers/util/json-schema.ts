@@ -128,6 +128,8 @@ function clean(node: unknown, root: Obj, target: SchemaTarget, depth: number, se
   const isType = (t: string) => type === t || (Array.isArray(type) && type.includes(t));
   if (isType("array") && out.items === undefined) out.items = Array.isArray(out.prefixItems) && (out.prefixItems as unknown[]).length ? (out.prefixItems as unknown[])[0] : {};
   if (isType("array") && out.items === true) out.items = {};
+  // Gemini rejects untyped array items
+  if (target === "gemini" && isType("array") && isObj(out.items) && !out.items.type && !out.items.anyOf) out.items = { ...out.items, type: "string" };
   if (isType("object")) {
     if (!isObj(out.properties)) out.properties = {};
     if (Array.isArray(out.required)) {

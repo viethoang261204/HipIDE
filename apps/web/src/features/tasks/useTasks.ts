@@ -3,17 +3,17 @@ import type { ID, Task, TaskStatus } from "@hipide/shared";
 import { onReconnect, rpc, useEvent } from "@/lib/rpc";
 
 export const TASK_COLUMNS: Array<{ status: TaskStatus; label: string; color: string }> = [
-  { status: "todo", label: "To do", color: "#8b93a7" },
-  { status: "in_progress", label: "In progress", color: "#7c5cff" },
+  { status: "todo", label: "To do", color: "#a0a3ab" },
+  { status: "in_progress", label: "In progress", color: "#86a9d4" },
   { status: "blocked", label: "Blocked", color: "#f59e0b" },
-  { status: "review", label: "Review", color: "#22d3ee" },
+  { status: "review", label: "Review", color: "#86a9d4" },
   { status: "done", label: "Done", color: "#22c55e" },
   { status: "failed", label: "Failed", color: "#ef4444" },
 ];
 
 export const STATUS_META: Record<TaskStatus, { label: string; color: string }> = {
   ...(Object.fromEntries(TASK_COLUMNS.map((c) => [c.status, { label: c.label, color: c.color }])) as Record<TaskStatus, { label: string; color: string }>),
-  cancelled: { label: "Cancelled", color: "#5b6378" },
+  cancelled: { label: "Cancelled", color: "#8a8d95" },
 };
 
 /** Live task list for a thread: tasks.list + task.updated events, refetched on reconnect. */

@@ -33,10 +33,12 @@ Settings → Accounts → Add account.
 
 ## Kết nối Google Drive
 HipIDE dùng OAuth client Google **của riêng bạn** (connector Google của claude.ai không chia sẻ cho app khác được):
-1. Google Cloud Console → tạo project → *APIs & Services* → bật Drive API, Docs API, Sheets API, Slides API.
+1. Google Cloud Console → tạo project → *APIs & Services* → bật **Drive API** (bắt buộc); Sheets API là tùy chọn.
 2. *OAuth consent screen* → External → thêm email của bạn vào Test users.
-3. *Credentials* → Create OAuth client ID → Web application → Authorized redirect URI: `http://127.0.0.1:4317/api/oauth/google/callback`.
+3. *Credentials* → Create OAuth client ID → Web application → Authorized redirect URI: `http://127.0.0.1:4317/api/oauth/google/callback` (hoặc chọn loại *Desktop app* thì không cần khai redirect URI).
 4. Settings → Connectors → Google: dán Client ID / Secret → "Connect Google account". Lặp lại cho từng Gmail.
+
+Lưu ý: khi app Google còn ở chế độ *Testing*, đăng nhập hết hạn sau 7 ngày và phải kết nối lại; chỉ các email trong Test users mới đăng nhập được.
 
 Khi bạn dán link Drive vào chat, HipIDE thử lần lượt các tài khoản đã kết nối cho tới khi có một tài khoản đọc được.
 
@@ -49,3 +51,8 @@ apps/desktop        # Electron
 apps/vscode         # Extension VS Code
 ```
 Xem `docs/AGENT_BRIEF.md` để biết các quy ước giữa các module.
+
+## App Windows
+- Đóng gói: `pnpm desktop:dist` → `apps/desktop/release/HipIDE Setup <version>.exe`. App cài xong chạy độc lập, không cần repo hay Node.js.
+- Dữ liệu (chat, tài khoản, cài đặt) nằm ở `~/.hipide`, gỡ app không mất.
+- App chưa có chữ ký số, nên khi chép bộ cài sang máy khác Windows SmartScreen có thể cảnh báo.

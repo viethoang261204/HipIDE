@@ -36,7 +36,7 @@ const AgentNodeView = memo(function AgentNodeView({ data }: NodeProps<AgentNode>
         "flex w-[132px] items-center gap-1.5 rounded-lg border bg-panel px-2 py-1.5 shadow-lg transition-colors",
         active ? (waiting ? "border-warn/70" : "border-accent/70") : run?.status === "error" ? "border-err/60" : "border-line",
       )}
-      style={active && !waiting ? { boxShadow: `0 0 0 3px ${agent?.color ?? "#7c5cff"}33` } : undefined}
+      style={active && !waiting ? { boxShadow: "0 0 0 1px var(--color-accent-2)" } : undefined}
     >
       {SIDES.map((s) => (
         <Handle key={`s${s.id}`} id={`s-${s.id}`} type="source" position={s.pos} className={hidden} isConnectable={false} />
@@ -171,7 +171,7 @@ export function TeamGraph({ threadId, height = 260, tasks: tasksProp }: { thread
 
     const edges: Edge[] = [...agg.entries()].map(([k, e]) => {
       const [sh, th] = pickSides(pos.get(e.from)!, pos.get(e.to)!);
-      const color = e.kind === "task" ? "#7c5cff" : "#22d3ee";
+      const color = e.kind === "task" ? "#86a9d4" : "#86a9d4";
       const live = activeAgents.has(e.from) || activeAgents.has(e.to);
       return {
         id: k,
@@ -183,7 +183,7 @@ export function TeamGraph({ threadId, height = 260, tasks: tasksProp }: { thread
         animated: live,
         label: e.kind === "task" ? `${e.n} task${e.n > 1 ? "s" : ""}${e.open ? ` · ${e.open} open` : ""}` : `${e.n} msg${e.n > 1 ? "s" : ""}`,
         labelStyle: { fill: "#c9cfdd", fontSize: 9.5 },
-        labelBgStyle: { fill: "#11141b", fillOpacity: 0.9 },
+        labelBgStyle: { fill: "#202125", fillOpacity: 0.9 },
         labelBgPadding: [4, 2] as [number, number],
         labelBgBorderRadius: 4,
         style: { stroke: color, strokeWidth: live ? 1.8 : 1.2, strokeDasharray: e.kind === "msg" ? "4 3" : undefined, opacity: live ? 1 : 0.65 },
@@ -220,7 +220,7 @@ export function TeamGraph({ threadId, height = 260, tasks: tasksProp }: { thread
         proOptions={{ hideAttribution: true }}
         style={{ background: "transparent" }}
       >
-        <Background color="#262c3a" gap={16} size={1} />
+        <Background color="#3a3c43" gap={16} size={1} />
       </ReactFlow>
       <div className="pointer-events-none relative -mt-6 flex gap-3 px-2 pb-1.5 text-[9.5px] text-faint">
         <span className="inline-flex items-center gap-1">

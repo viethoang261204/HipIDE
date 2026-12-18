@@ -28,8 +28,8 @@ export function ProviderLogo({ kind, size = 32 }: { kind: ProviderKind; size?: n
   const m = PROVIDERS[kind] ?? { short: "?", color: "#555" };
   return (
     <span
-      className="inline-flex shrink-0 items-center justify-center rounded-lg font-bold text-white shadow-inner"
-      style={{ width: size, height: size, background: `linear-gradient(135deg, ${m.color}, ${m.color}aa)`, fontSize: size * 0.38 }}
+      className="inline-flex shrink-0 items-center justify-center rounded-md bg-hover font-medium text-fg"
+      style={{ width: size, height: size, fontSize: size * 0.38 }}
     >
       {m.short}
     </span>
@@ -121,7 +121,7 @@ export function Section({ title, description, actions, children, icon }: { title
 }
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("rounded-xl border border-line bg-panel", className)}>{children}</div>;
+  return <div className={cn("rounded-lg bg-panel", className)}>{children}</div>;
 }
 
 export function Switch({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
@@ -132,7 +132,7 @@ export function Switch({ checked, onChange, disabled }: { checked: boolean; onCh
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={cn("relative h-4.5 w-8 shrink-0 rounded-full border transition-colors disabled:opacity-50", checked ? "bg-accent border-accent" : "bg-elev border-line")}
+      className={cn("relative h-4.5 w-8 shrink-0 rounded-full border transition-colors disabled:opacity-50", checked ? "bg-accent-2 border-accent-2" : "bg-elev border-line")}
       style={{ height: 18 }}
     >
       <span className={cn("absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full bg-white transition-all", checked ? "left-[15px]" : "left-[2px]")} />

@@ -23,109 +23,12 @@ declare global {
 }
 
 let initialized = false;
+let loaderConfigured = false;
 
-export const DARK_THEME = "hipide-dark";
-export const LIGHT_THEME = "hipide-light";
-
-function defineThemes() {
-  monaco.editor.defineTheme(DARK_THEME, {
-    base: "vs-dark",
-    inherit: true,
-    rules: [
-      { token: "comment", foreground: "5b6378", fontStyle: "italic" },
-      { token: "keyword", foreground: "a78bfa" },
-      { token: "keyword.control", foreground: "c084fc" },
-      { token: "string", foreground: "86efac" },
-      { token: "string.escape", foreground: "5eead4" },
-      { token: "number", foreground: "fbbf24" },
-      { token: "regexp", foreground: "f472b6" },
-      { token: "type", foreground: "67e8f9" },
-      { token: "type.identifier", foreground: "67e8f9" },
-      { token: "identifier", foreground: "e6e9f2" },
-      { token: "delimiter", foreground: "8b93a7" },
-      { token: "operator", foreground: "8b93a7" },
-      { token: "tag", foreground: "f472b6" },
-      { token: "attribute.name", foreground: "fbbf24" },
-      { token: "attribute.value", foreground: "86efac" },
-      { token: "variable", foreground: "e6e9f2" },
-      { token: "variable.predefined", foreground: "22d3ee" },
-      { token: "constant", foreground: "fbbf24" },
-      { token: "key", foreground: "93c5fd" },
-      { token: "string.key.json", foreground: "93c5fd" },
-      { token: "string.value.json", foreground: "86efac" },
-      { token: "metatag", foreground: "f472b6" },
-    ],
-    colors: {
-      "editor.background": "#0b0d12",
-      "editor.foreground": "#e6e9f2",
-      "editorLineNumber.foreground": "#3a4152",
-      "editorLineNumber.activeForeground": "#8b93a7",
-      "editor.lineHighlightBackground": "#11141b",
-      "editor.lineHighlightBorder": "#00000000",
-      "editor.selectionBackground": "#7c5cff40",
-      "editor.inactiveSelectionBackground": "#7c5cff22",
-      "editor.selectionHighlightBackground": "#7c5cff22",
-      "editor.wordHighlightBackground": "#22d3ee1a",
-      "editor.findMatchBackground": "#f59e0b55",
-      "editor.findMatchHighlightBackground": "#f59e0b26",
-      "editorCursor.foreground": "#a78bfa",
-      "editorWhitespace.foreground": "#262c3a",
-      "editorIndentGuide.background1": "#1a1f2a",
-      "editorIndentGuide.activeBackground1": "#2e3547",
-      "editorBracketMatch.background": "#7c5cff26",
-      "editorBracketMatch.border": "#7c5cff80",
-      "editorGutter.background": "#0b0d12",
-      "editorWidget.background": "#11141b",
-      "editorWidget.border": "#262c3a",
-      "editorSuggestWidget.background": "#11141b",
-      "editorSuggestWidget.border": "#262c3a",
-      "editorSuggestWidget.selectedBackground": "#1e2330",
-      "editorHoverWidget.background": "#11141b",
-      "editorHoverWidget.border": "#262c3a",
-      "input.background": "#171b24",
-      "input.border": "#262c3a",
-      "focusBorder": "#7c5cff",
-      "list.hoverBackground": "#1e2330",
-      "list.activeSelectionBackground": "#7c5cff33",
-      "list.highlightForeground": "#a78bfa",
-      "scrollbarSlider.background": "#262c3a99",
-      "scrollbarSlider.hoverBackground": "#323a4dcc",
-      "scrollbarSlider.activeBackground": "#7c5cff66",
-      "minimap.background": "#0b0d12",
-      "diffEditor.insertedTextBackground": "#22c55e22",
-      "diffEditor.removedTextBackground": "#ef444426",
-      "diffEditor.insertedLineBackground": "#22c55e14",
-      "diffEditor.removedLineBackground": "#ef444418",
-      "diffEditorGutter.insertedLineBackground": "#22c55e22",
-      "diffEditorGutter.removedLineBackground": "#ef444426",
-      "diffEditor.diagonalFill": "#262c3a66",
-      "editorOverviewRuler.border": "#00000000",
-      "editorStickyScroll.background": "#0b0d12",
-      "editorStickyScrollHover.background": "#11141b",
-    },
-  });
-  monaco.editor.defineTheme(LIGHT_THEME, {
-    base: "vs",
-    inherit: true,
-    rules: [{ token: "comment", foreground: "9aa3b5", fontStyle: "italic" }],
-    colors: {
-      "editor.background": "#ffffff",
-      "editor.lineHighlightBackground": "#f1f3f8",
-      "editor.lineHighlightBorder": "#00000000",
-      "editor.selectionBackground": "#7c5cff33",
-      "editorCursor.foreground": "#7c5cff",
-      "focusBorder": "#7c5cff",
-      "editorLineNumber.foreground": "#c3c9d6",
-      "editorLineNumber.activeForeground": "#5d667b",
-    },
-  });
-}
-
-/** Idempotent: wires workers, themes, TS defaults and the react loader. */
-export function setupMonaco(): Monaco {
-  if (initialized) return monaco;
-  initialized = true;
-
+/** Point @monaco-editor/react at the bundled monaco instance (never the CDN). */
+function configureLoader() {
+  if (loaderConfigured) return;
+  loaderConfigured = true;
   self.MonacoEnvironment = {
     getWorker(_workerId: string, label: string) {
       switch (label) {
@@ -147,13 +50,119 @@ export function setupMonaco(): Monaco {
       }
     },
   };
-
   try {
     loader.config({ monaco: monaco as any });
   } catch (e) {
     console.warn("[editor] monaco loader config failed", e);
   }
+}
+// Run at import time: the shell imports EditorArea at startup, so any <Editor/> from
+// @monaco-editor/react elsewhere in the app already resolves to the local instance.
+configureLoader();
 
+export const DARK_THEME = "hipide-dark";
+export const LIGHT_THEME = "hipide-light";
+
+function defineThemes() {
+  monaco.editor.defineTheme(DARK_THEME, {
+    base: "vs-dark",
+    inherit: true,
+    rules: [
+      { token: "comment", foreground: "8a8d95", fontStyle: "italic" },
+      { token: "keyword", foreground: "a9c0de" },
+      { token: "keyword.control", foreground: "a9c0de" },
+      { token: "string", foreground: "b3c79c" },
+      { token: "string.escape", foreground: "b3c79c" },
+      { token: "number", foreground: "d9b27c" },
+      { token: "regexp", foreground: "d99a8c" },
+      { token: "type", foreground: "cfd3dc" },
+      { token: "type.identifier", foreground: "cfd3dc" },
+      { token: "identifier", foreground: "e4e5e8" },
+      { token: "delimiter", foreground: "a0a3ab" },
+      { token: "operator", foreground: "a0a3ab" },
+      { token: "tag", foreground: "d99a8c" },
+      { token: "attribute.name", foreground: "d9b27c" },
+      { token: "attribute.value", foreground: "b3c79c" },
+      { token: "variable", foreground: "e4e5e8" },
+      { token: "variable.predefined", foreground: "86a9d4" },
+      { token: "constant", foreground: "d9b27c" },
+      { token: "key", foreground: "a9c0de" },
+      { token: "string.key.json", foreground: "a9c0de" },
+      { token: "string.value.json", foreground: "b3c79c" },
+      { token: "metatag", foreground: "d99a8c" },
+    ],
+    colors: {
+      "editor.background": "#191a1d",
+      "editor.foreground": "#e4e5e8",
+      "editorLineNumber.foreground": "#5a5d66",
+      "editorLineNumber.activeForeground": "#a0a3ab",
+      "editor.lineHighlightBackground": "#202125",
+      "editor.lineHighlightBorder": "#00000000",
+      "editor.selectionBackground": "#86a9d440",
+      "editor.inactiveSelectionBackground": "#86a9d422",
+      "editor.selectionHighlightBackground": "#86a9d422",
+      "editor.wordHighlightBackground": "#86a9d41a",
+      "editor.findMatchBackground": "#f59e0b55",
+      "editor.findMatchHighlightBackground": "#f59e0b26",
+      "editorCursor.foreground": "#a9c0de",
+      "editorWhitespace.foreground": "#3a3c43",
+      "editorIndentGuide.background1": "#26272b",
+      "editorIndentGuide.activeBackground1": "#45474f",
+      "editorBracketMatch.background": "#86a9d426",
+      "editorBracketMatch.border": "#86a9d480",
+      "editorGutter.background": "#191a1d",
+      "editorWidget.background": "#202125",
+      "editorWidget.border": "#3a3c43",
+      "editorSuggestWidget.background": "#202125",
+      "editorSuggestWidget.border": "#3a3c43",
+      "editorSuggestWidget.selectedBackground": "#303237",
+      "editorHoverWidget.background": "#202125",
+      "editorHoverWidget.border": "#3a3c43",
+      "input.background": "#292a2f",
+      "input.border": "#3a3c43",
+      "focusBorder": "#86a9d4",
+      "list.hoverBackground": "#303237",
+      "list.activeSelectionBackground": "#86a9d433",
+      "list.highlightForeground": "#a9c0de",
+      "scrollbarSlider.background": "#3a3c4399",
+      "scrollbarSlider.hoverBackground": "#45474fcc",
+      "scrollbarSlider.activeBackground": "#86a9d466",
+      "minimap.background": "#191a1d",
+      "diffEditor.insertedTextBackground": "#22c55e22",
+      "diffEditor.removedTextBackground": "#ef444426",
+      "diffEditor.insertedLineBackground": "#22c55e14",
+      "diffEditor.removedLineBackground": "#ef444418",
+      "diffEditorGutter.insertedLineBackground": "#22c55e22",
+      "diffEditorGutter.removedLineBackground": "#ef444426",
+      "diffEditor.diagonalFill": "#3a3c4366",
+      "editorOverviewRuler.border": "#00000000",
+      "editorStickyScroll.background": "#191a1d",
+      "editorStickyScrollHover.background": "#202125",
+    },
+  });
+  monaco.editor.defineTheme(LIGHT_THEME, {
+    base: "vs",
+    inherit: true,
+    rules: [{ token: "comment", foreground: "9aa3b5", fontStyle: "italic" }],
+    colors: {
+      "editor.background": "#ffffff",
+      "editor.lineHighlightBackground": "#f1f3f8",
+      "editor.lineHighlightBorder": "#00000000",
+      "editor.selectionBackground": "#86a9d433",
+      "editorCursor.foreground": "#86a9d4",
+      "focusBorder": "#86a9d4",
+      "editorLineNumber.foreground": "#c3c9d6",
+      "editorLineNumber.activeForeground": "#5d667b",
+    },
+  });
+}
+
+/** Idempotent: wires workers, themes, TS defaults and the react loader. */
+export function setupMonaco(): Monaco {
+  if (initialized) return monaco;
+  initialized = true;
+
+  configureLoader();
   defineThemes();
 
   // Sensible TS/JS defaults: we only see one file at a time, so don't drown the user in

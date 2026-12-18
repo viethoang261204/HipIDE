@@ -58,7 +58,7 @@ function rosterBlock(roster: RosterEntry[]): string {
   const inThread = roster.filter((r) => r.inThread);
   const others = roster.filter((r) => !r.inThread && r.agent.enabled);
   const line = (r: RosterEntry) => {
-    const tags = [r.agent.role];
+    const tags: string[] = [r.agent.role];
     if (r.isLead) tags.push("lead");
     if (r.isSelf) tags.push("YOU");
     const state = r.busy ? `busy${r.activity ? ` – ${r.activity}` : ""}` : "idle";
@@ -172,7 +172,7 @@ export function buildSystemPromptText(p: SystemPromptInput): string {
       "# Links & attachments",
       "- Links the user pasted are already fetched (with whichever connected Google/GitHub account has access) and appear inline as `<link url=… title=… via=…>content</link>`. Use that content directly; do not claim you cannot open it.",
       `- For other URLs (or if a preview is truncated/missing) use ${T("read_link")} (Google Drive/Docs/Sheets/Slides, GitHub, web pages) or ${T("web_fetch")}. If a link shows an error, tell the user which account needs access.`,
-      "- Attached files appear as `<attachment name=… mime=…>…</attachment>` or as images.",
+      "- Attached files appear inline as `[Attached file: name]` blocks (text files) or as images; other files are noted by name only.",
     ].join("\n"),
   );
 

@@ -21,27 +21,45 @@ import type { Provider, ProviderRegistry } from "./types.ts";
 import { createRegistry, publicAccount, readSecret, secretKey } from "./registry.ts";
 import { errorMessage } from "./util/retry.ts";
 
-import { createAnthropicApiProvider } from "./anthropic-api.ts";
-import { createOpenAICompatProvider } from "./openai-compat.ts";
-import { createGeminiApiProvider, createGeminiCliProvider } from "./gemini.ts";
-import { createClaudeCodeProvider } from "./claude-code.ts";
-import { createCodexCliProvider } from "./codex-cli.ts";
+type Factory = (ctx: AppContext) => Provider;
+
+/**
+ * Provider modules are loaded with guarded dynamic imports (top-level await) instead of static imports:
+ * a provider file that fails to load (missing optional dependency, syntax error, throws at import) must
+ * only disable that provider, never crash the whole server. Types are still checked via `import()`.
+ */
+const loadErrors = new Map<string, string>();
+async function load<T>(file: string, importer: () => Promise<T>): Promise<Partial<T>> {
+  try {
+    return await importer();
+  } catch (e) {
+    loadErrors.set(file, errorMessage(e));
+    return {};
+  }
+}
+
+const anthropicMod = await load("anthropic-api.ts", () => import("./anthropic-api.ts"));
+const openaiMod = await load("openai-compat.ts", () => import("./openai-compat.ts"));
+const geminiMod = await load("gemini.ts", () => import("./gemini.ts"));
+const claudeCodeMod = await load("claude-code.ts", () => import("./claude-code.ts"));
+const codexMod = await load("codex-cli.ts", () => import("./codex-cli.ts"));
 
 const KIND_ORDER: ProviderKind[] = ["claude-code", "codex-cli", "gemini-cli", "anthropic-api", "openai-compat", "gemini-api"];
 
 export function createProviderRegistry(ctx: AppContext): ProviderRegistry {
   const registry = createRegistry(ctx);
-  const factories: Array<[string, (ctx: AppContext) => Provider]> = [
-    ["anthropic-api", createAnthropicApiProvider],
-    ["openai-compat", createOpenAICompatProvider],
-    ["gemini-api", createGeminiApiProvider],
-    ["gemini-cli", createGeminiCliProvider],
-    ["claude-code", createClaudeCodeProvider],
-    ["codex-cli", createCodexCliProvider],
+  for (const [file, err] of loadErrors) ctx.log.error(`provider module ${file} failed to load: ${err}`);
+  const factories: Array<[string, Factory | undefined]> = [
+    ["anthropic-api", anthropicMod.createAnthropicApiProvider],
+    ["openai-compat", openaiMod.createOpenAICompatProvider],
+    ["gemini-api", geminiMod.createGeminiApiProvider],
+    ["gemini-cli", geminiMod.createGeminiCliProvider],
+    ["claude-code", claudeCodeMod.createClaudeCodeProvider],
+    ["codex-cli", codexMod.createCodexCliProvider],
   ];
   for (const [name, factory] of factories) {
     try {
-      if (typeof factory !== "function") throw new Error("factory not exported");
+      if (typeof factory !== "function") throw new Error("factory not exported (module missing or failed to load)");
       registry.register(factory(ctx));
     } catch (e) {
       ctx.log.error(`provider "${name}" failed to register: ${errorMessage(e)}`);

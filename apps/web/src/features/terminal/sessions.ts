@@ -77,30 +77,30 @@ function cssVar(name: string, fallback: string) {
 
 export function terminalTheme(): ITheme {
   const light = document.documentElement.classList.contains("light");
-  const bg = cssVar("--color-bg", "#0b0d12");
-  const fg = cssVar("--color-fg", "#e6e9f2");
-  const accent = cssVar("--color-accent", "#7c5cff");
+  const bg = cssVar("--color-bg", "#191a1d");
+  const fg = cssVar("--color-fg", "#e4e5e8");
+  const accent = cssVar("--color-accent", "#86a9d4");
   return {
     background: bg,
     foreground: fg,
     cursor: accent,
     cursorAccent: bg,
-    selectionBackground: light ? "#7c5cff33" : "#7c5cff55",
-    black: light ? "#141824" : "#1e2330",
+    selectionBackground: light ? "#86a9d433" : "#86a9d455",
+    black: light ? "#141824" : "#303237",
     red: "#ef4444",
     green: "#22c55e",
     yellow: "#f59e0b",
     blue: "#60a5fa",
-    magenta: "#a78bfa",
-    cyan: "#22d3ee",
+    magenta: "#a9c0de",
+    cyan: "#86a9d4",
     white: light ? "#5d667b" : "#c9cfdd",
-    brightBlack: light ? "#5d667b" : "#5b6378",
+    brightBlack: light ? "#5d667b" : "#8a8d95",
     brightRed: "#f87171",
     brightGreen: "#4ade80",
-    brightYellow: "#fbbf24",
-    brightBlue: "#93c5fd",
-    brightMagenta: "#c4b5fd",
-    brightCyan: "#67e8f9",
+    brightYellow: "#d9b27c",
+    brightBlue: "#a9c0de",
+    brightMagenta: "#c4d2e6",
+    brightCyan: "#cfd3dc",
     brightWhite: light ? "#141824" : "#ffffff",
   };
 }
@@ -290,6 +290,8 @@ export function wireTerminalEvents() {
       const arr = early.get(termId) ?? [];
       arr.push(data);
       if (arr.length < 500) early.set(termId, arr);
+      // terminals of other windows also broadcast here: keep the buffer map bounded
+      if (early.size > 50) early.delete(early.keys().next().value as ID);
       return;
     }
     live.get(id)?.term.write(data);

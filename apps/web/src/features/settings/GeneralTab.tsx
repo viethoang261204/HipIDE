@@ -64,7 +64,7 @@ export function GeneralTab() {
       <Section title="Appearance">
         <Card className="divide-y divide-line">
           <Row label="Theme" hint="Giao diện sáng / tối">
-            <div className="flex gap-1 rounded-lg border border-line bg-elev p-0.5">
+            <div className="flex gap-1 rounded-lg bg-elev p-0.5">
               {(
                 [
                   ["dark", "Dark", <Moon key="d" className="h-3.5 w-3.5" />],
@@ -110,7 +110,7 @@ export function GeneralTab() {
                 onTouchEnd={() => parallel != null && parallel !== settings.maxParallelRuns && update({ maxParallelRuns: parallel })}
                 className="flex-1 accent-[var(--color-accent)]"
               />
-              <span className="w-8 rounded-md border border-line bg-elev py-0.5 text-center font-mono text-xs text-fg">{parallel ?? settings.maxParallelRuns}</span>
+              <span className="w-8 rounded-md bg-elev py-0.5 text-center font-mono text-xs text-fg">{parallel ?? settings.maxParallelRuns}</span>
             </div>
           </Row>
           <Row label="Default solo agent" hint="Agent trả lời trong thread solo mới">
@@ -118,7 +118,7 @@ export function GeneralTab() {
               <option value="">(tự động)</option>
               {enabled.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.avatar} {a.name}
+                  {a.name}
                 </option>
               ))}
             </Select>
@@ -128,7 +128,7 @@ export function GeneralTab() {
               <option value="">(tự động)</option>
               {enabled.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.avatar} {a.name}
+                  {a.name}
                   {a.role === "orchestrator" ? " (orchestrator)" : ""}
                 </option>
               ))}
@@ -161,7 +161,7 @@ export function GeneralTab() {
               <span className="text-muted">{d}</span>
               <span className="flex gap-1">
                 {k.split(" ").map((p) => (
-                  <kbd key={p} className="rounded border border-line bg-elev px-1.5 py-0.5 font-mono text-[10px] text-fg shadow-[0_1px_0_var(--color-line)]">
+                  <kbd key={p} className="rounded bg-elev px-1.5 py-0.5 font-mono text-[10px] text-fg shadow-[0_1px_0_var(--color-line)]">
                     {p}
                   </kbd>
                 ))}

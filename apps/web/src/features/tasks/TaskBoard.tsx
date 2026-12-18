@@ -94,9 +94,9 @@ export function TaskBoard({ threadId, compact }: { threadId: ID | null; compact?
       {tasks.length === 0 && !loading ? (
         <div className="min-h-0 flex-1">{empty}</div>
       ) : compact ? (
-        <CompactList tasks={tasks} {...ctx} onOpen={setSelected} />
+        <CompactList {...ctx} tasks={tasks} onOpen={setSelected} />
       ) : (
-        <Kanban tasks={tasks} {...ctx} onOpen={setSelected} onMove={moveTask} />
+        <Kanban {...ctx} tasks={tasks} onOpen={setSelected} onMove={moveTask} />
       )}
 
       <TaskDetail task={selectedTask} open={!!selectedTask} onClose={() => setSelected(null)} threadId={threadId} allTasks={tasks} numberOf={numberOf} onOpen={setSelected} />
@@ -135,7 +135,7 @@ function CompactList({ tasks, agentMap, numberOf, onOpen }: Ctx) {
         return (
           <div key={g.status} className="mb-2">
             <button
-              className="flex w-full items-center gap-1.5 px-1 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint hover:text-muted"
+              className="flex w-full items-center gap-1.5 px-1 py-1 text-[10.5px] font-medium text-faint hover:text-muted"
               onClick={() => collapsible && setShowDone((v) => !v)}
             >
               <span className="h-1.5 w-1.5 rounded-full" style={{ background: meta.color }} />
@@ -247,7 +247,7 @@ export function TaskCard({ task, tasks, agentMap, numberOf, onOpen, dense }: { t
     <button
       onClick={() => onOpen(task.id)}
       className={cn(
-        "group block w-full rounded-lg border border-line bg-elev text-left transition-colors hover:border-accent/40 hover:bg-hover",
+        "group block w-full rounded-lg bg-elev text-left transition-colors hover:bg-hover",
         dense ? "px-2 py-1.5" : "p-2.5",
         task.status === "cancelled" && "opacity-50",
       )}

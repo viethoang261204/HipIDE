@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node build.mjs",
     "dev": "node build.mjs && electron .",
-    "dist": "node build.mjs && electron-builder",
+    "dist": "node build.mjs && node build-server.mjs && electron-builder",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
@@ -42,7 +42,7 @@
           ]
         }
       ],
-      "icon": "assets/icon.png"
+      "icon": "assets/icon.ico"
     },
     "nsis": {
       "oneClick": false,
@@ -63,6 +63,29 @@
         "AppImage"
       ],
       "category": "Development"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "bundle/server",
+        "to": "server",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "bundle/server/node_modules",
+        "to": "server/node_modules",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "bundle/web",
+        "to": "web",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ]
   }
 }

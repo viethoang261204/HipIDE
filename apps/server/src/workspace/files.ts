@@ -359,7 +359,7 @@ function escapeRegex(s: string): string {
 }
 
 function makePreview(line: string, col0: number): string {
-  let l = line.replace(/\r?\n$/, "");
+  const l = line.replace(/\r?\n$/, "").replace(/\r$/, "");
   if (l.length <= PREVIEW_CHARS) return l;
   const start = Math.max(0, col0 - 80);
   return (start > 0 ? "…" : "") + l.slice(start, start + PREVIEW_CHARS) + "…";

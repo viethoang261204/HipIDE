@@ -160,7 +160,7 @@ export function NewThreadDialog() {
                     onKeyDown={(e) => (e.key === " " || e.key === "Enter") && (e.preventDefault(), toggle(a.id))}
                     className={cn(
                       "group flex cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-2 transition-colors",
-                      on ? "border-accent/60 bg-accent/10" : "border-line bg-elev hover:bg-hover",
+                      on ? "border-accent/60 bg-accent/10" : "border-transparent bg-elev hover:bg-hover",
                     )}
                   >
                     <AgentAvatar avatar={a.avatar} color={a.color} size={26} />
@@ -190,7 +190,7 @@ export function NewThreadDialog() {
                     <span
                       className={cn(
                         "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
-                        on ? "border-accent bg-accent text-white" : "border-line",
+                        on ? "border-accent bg-accent text-on-accent" : "border-line",
                       )}
                     >
                       {on && <Check size={10} strokeWidth={3} />}
@@ -214,11 +214,11 @@ function ModeCard({ active, onClick, icon, title, desc }: { active: boolean; onC
       onClick={onClick}
       className={cn(
         "flex flex-col gap-1 rounded-xl border p-3 text-left transition-all",
-        active ? "border-accent/70 bg-accent/10 shadow-[0_0_0_1px_var(--color-accent)]" : "border-line bg-elev hover:bg-hover",
+        active ? "border-accent/70 bg-accent/10" : "border-transparent bg-elev hover:bg-hover",
       )}
     >
       <div className={cn("flex items-center gap-2 text-[13px] font-semibold", active ? "text-fg" : "text-muted")}>
-        <span className={cn("flex h-6 w-6 items-center justify-center rounded-md", active ? "gradient-accent text-white" : "bg-hover")}>{icon}</span>
+        <span className={cn("flex h-6 w-6 items-center justify-center rounded-md", active ? "bg-accent text-on-accent" : "bg-hover")}>{icon}</span>
         {title}
       </div>
       <div className="text-[11px] leading-snug text-muted">{desc}</div>

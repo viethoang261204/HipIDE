@@ -1,13 +1,134 @@
 {
   "name": "hipide-vscode",
   "displayName": "HipIDE",
+  "description": "HipIDE – multi-agent vibe-coding IDE embedded in VS Code",
   "publisher": "hipide",
   "version": "0.1.0",
   "private": true,
+  "categories": [
+    "AI",
+    "Other"
+  ],
   "engines": {
     "vscode": "^1.90.0"
   },
   "main": "dist/extension.cjs",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "hipide.open",
+        "title": "Open",
+        "category": "HipIDE",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "hipide.openFolderAsProject",
+        "title": "Open current folder as project",
+        "category": "HipIDE"
+      },
+      {
+        "command": "hipide.startServer",
+        "title": "Start server",
+        "category": "HipIDE"
+      },
+      {
+        "command": "hipide.stopServer",
+        "title": "Stop server",
+        "category": "HipIDE"
+      },
+      {
+        "command": "hipide.openInBrowser",
+        "title": "Open in browser",
+        "category": "HipIDE",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "hipide.reload",
+        "title": "Reload",
+        "category": "HipIDE",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "hipide.showLogs",
+        "title": "Show server logs",
+        "category": "HipIDE"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "hipide",
+          "title": "HipIDE",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "hipide": [
+        {
+          "type": "webview",
+          "id": "hipide.sidebar",
+          "name": "HipIDE"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "hipide.reload",
+          "when": "view == hipide.sidebar",
+          "group": "navigation@1"
+        },
+        {
+          "command": "hipide.open",
+          "when": "view == hipide.sidebar",
+          "group": "navigation@2"
+        },
+        {
+          "command": "hipide.openInBrowser",
+          "when": "view == hipide.sidebar",
+          "group": "navigation@3"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "hipide.openFolderAsProject",
+          "when": "explorerResourceIsFolder",
+          "group": "navigation@90"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "HipIDE",
+      "properties": {
+        "hipide.port": {
+          "type": "number",
+          "default": 4317,
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Cổng của HipIDE server (http://127.0.0.1:<port>)."
+        },
+        "hipide.autoStartServer": {
+          "type": "boolean",
+          "default": true,
+          "description": "Tự khởi động HipIDE server từ hipide.repoPath nếu chưa chạy."
+        },
+        "hipide.repoPath": {
+          "type": "string",
+          "default": "",
+          "description": "Đường dẫn tới repo HipIDE (chứa apps/server). Để trống: tự dò."
+        },
+        "hipide.nodePath": {
+          "type": "string",
+          "default": "",
+          "description": "Đường dẫn Node.js 24+ dùng để chạy server. Để trống: node trong PATH."
+        }
+      }
+    }
+  },
   "scripts": {
     "build": "node build.mjs",
     "package": "node build.mjs && vsce package --no-dependencies",

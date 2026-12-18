@@ -65,7 +65,7 @@ export function createOrchestrator(ctx: AppContext): Orchestrator {
     if (!task.dependsOn?.length) return true;
     return task.dependsOn.every((id) => {
       const d = ctx.repos.tasks.get(id);
-      return !d || d.status === "done" || d.status === "cancelled";
+      return !d || d.status === "done";
     });
   }
 
@@ -78,6 +78,35 @@ export function createOrchestrator(ctx: AppContext): Orchestrator {
     } catch (e) {
       ctx.log.warn("enqueue task run failed", e);
     }
+  }
+
+  /**
+   * User-created tasks (createdByAgentId = null) are scheduled here; agent-created ones by the team
+   * coordinator. When a task finishes, start any user task in the same thread that was waiting on it.
+   */
+  const pendingSchedules = new Map<ID, NodeJS.Timeout>();
+  function scheduleUserTasks(threadId: ID) {
+    if (pendingSchedules.has(threadId)) return;
+    pendingSchedules.set(
+      threadId,
+      setTimeout(() => {
+        pendingSchedules.delete(threadId);
+        try {
+          for (const t of ctx.repos.tasks.listByThread(threadId)) {
+            if (t.createdByAgentId === null && t.status === "todo" && t.assigneeAgentId) maybeEnqueueTask(t);
+          }
+        } catch (e) {
+          ctx.log.warn("schedule user tasks failed", e);
+        }
+      }, 60),
+    );
+  }
+  try {
+    ctx.bus.on("task.updated", (t) => {
+      if (t && (t.status === "done" || t.status === "todo")) scheduleUserTasks(t.threadId);
+    });
+  } catch {
+    /* bus without in-process listeners */
   }
 
   /** @Name mentions in text → participant agent ids */

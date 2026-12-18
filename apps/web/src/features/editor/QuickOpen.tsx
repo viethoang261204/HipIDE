@@ -137,7 +137,7 @@ export function QuickOpen({ projectId }: { projectId: ID }) {
         </div>
         <div ref={listRef} className="min-h-0 overflow-auto py-1">
           {!fileQuery && recent.length > 0 && (
-            <div className="flex items-center gap-1.5 px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wider text-faint">
+            <div className="flex items-center gap-1.5 px-3 pb-1 pt-1.5 text-[10px] font-medium text-faint">
               <History size={11} /> Recently opened
             </div>
           )}

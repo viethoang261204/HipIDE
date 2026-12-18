@@ -66,7 +66,7 @@ export function TaskCreateForm({ threadId, tasks, numberOf, onDone }: { threadId
           <option value="">Unassigned (lead decides)</option>
           {agents.map(({ agent, inThread }) => (
             <option key={agent.id} value={agent.id}>
-              {agent.avatar} {agent.name}
+              {agent.name}
               {inThread ? "" : " (not in thread)"}
             </option>
           ))}
@@ -75,7 +75,7 @@ export function TaskCreateForm({ threadId, tasks, numberOf, onDone }: { threadId
       {candidates.length > 0 && (
         <div>
           <Label hint="This task waits until these are done">Depends on</Label>
-          <div className="max-h-36 space-y-0.5 overflow-auto rounded-lg border border-line bg-elev p-1">
+          <div className="max-h-36 space-y-0.5 overflow-auto rounded-lg bg-elev p-1">
             {candidates.map((t) => {
               const on = deps.includes(t.id);
               return (

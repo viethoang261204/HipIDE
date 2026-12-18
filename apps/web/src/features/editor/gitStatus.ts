@@ -9,12 +9,13 @@ export type GitKind = "modified" | "added" | "untracked" | "deleted" | "renamed"
 interface GitState {
   projectId: ID | null;
   isRepo: boolean;
+  branch: string | null;
   files: Record<string, GitKind>;
   /** dir path → strongest kind among descendants */
   dirs: Record<string, GitKind>;
 }
 
-export const useGitStatusStore = create<GitState>(() => ({ projectId: null, isRepo: false, files: {}, dirs: {} }));
+export const useGitStatusStore = create<GitState>(() => ({ projectId: null, isRepo: false, branch: null, files: {}, dirs: {} }));
 
 export function classify(f: GitFileStatus): GitKind | null {
   const x = f.index.trim();
@@ -70,10 +71,10 @@ export async function refreshGitStatus(projectId: ID) {
         if (!dirs[d] || RANK[k] > RANK[dirs[d]]) dirs[d] = k;
       }
     }
-    useGitStatusStore.setState({ projectId, isRepo: st.isRepo, files, dirs });
+    useGitStatusStore.setState({ projectId, isRepo: st.isRepo, branch: st.branch, files, dirs });
   } catch {
     if (my !== seq) return;
-    useGitStatusStore.setState({ projectId, isRepo: false, files: {}, dirs: {} });
+    useGitStatusStore.setState({ projectId, isRepo: false, branch: null, files: {}, dirs: {} });
   }
 }
 
@@ -92,11 +93,11 @@ export function scheduleGitRefresh(projectId: ID, delay = 250) {
 export function useGitStatusSync(projectId: ID | null) {
   useEffect(() => {
     if (!projectId) {
-      useGitStatusStore.setState({ projectId: null, isRepo: false, files: {}, dirs: {} });
+      useGitStatusStore.setState({ projectId: null, isRepo: false, branch: null, files: {}, dirs: {} });
       return;
     }
     if (useGitStatusStore.getState().projectId !== projectId) {
-      useGitStatusStore.setState({ projectId, isRepo: false, files: {}, dirs: {} });
+      useGitStatusStore.setState({ projectId, isRepo: false, branch: null, files: {}, dirs: {} });
     }
     scheduleGitRefresh(projectId, 0);
     const offs = [

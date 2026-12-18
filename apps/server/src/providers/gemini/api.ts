@@ -433,6 +433,11 @@ export function createGeminiApiProvider(ctx: AppContext): Provider {
       };
 
       const attempt = async () => {
+        // a retry only happens when nothing reached the UI: drop partial state of the failed attempt
+        parts.length = 0;
+        calls.length = 0;
+        finishReason = undefined;
+        blockReason = undefined;
         const stream = await ai.models.generateContentStream({ model: input.model, contents, config });
         for await (const chunk of stream) {
           if (signal.aborted) break;

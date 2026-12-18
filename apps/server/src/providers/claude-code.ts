@@ -370,7 +370,7 @@ async function runClaudeCode(ctx: AppContext, input: RunInput, onEvent: (e: Prov
         case "system": {
           if (m.subtype === "init") {
             if (m.session_id) emit({ type: "session", sessionKey: m.session_id });
-            const failed = (m.mcp_servers ?? []).filter((s: any) => s.status && s.status !== "connected" && s.status !== "pending");
+            const failed = (m.mcp_servers ?? []).filter((s: any) => s.status === "failed");
             if (failed.length) emit({ type: "activity", text: `MCP: ${failed.map((s: any) => `${s.name} (${s.status})`).join(", ")}` });
           } else if (m.subtype === "status" && m.status === "compacting") {
             emit({ type: "activity", text: "Compacting conversation…" });

@@ -6,6 +6,8 @@ import { RpcError } from "../core/context.ts";
 import { assertHttpUrl, decodeText, fetchLimited, formatBytes, sniffHtmlCharset, truncate, DEFAULT_MAX_BYTES } from "./util/http.ts";
 import { htmlToMarkdown } from "./util/html.ts";
 
+const BOT_USER_AGENT = "HipIDE/0.1 (link reader; Node.js fetch)";
+
 const TEXTUAL_MIMES = new Set([
   "application/json",
   "application/ld+json",
@@ -83,15 +85,18 @@ export function createWebConnector(): WebConnector {
       } catch (e) {
         throw new RpcError("bad_url", (e as Error).message);
       }
+      const headers = {
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,application/json;q=0.8,*/*;q=0.5",
+        "Accept-Language": "en-US,en;q=0.9,vi;q=0.8",
+      };
       let res;
       try {
-        res = await fetchLimited(u.href, {
-          signal,
-          headers: {
-            Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,application/json;q=0.8,*/*;q=0.5",
-            "Accept-Language": "en-US,en;q=0.9,vi;q=0.8",
-          },
-        });
+        res = await fetchLimited(u.href, { signal, headers });
+        // some sites (e.g. Wikipedia) reject browser-looking UAs from non-browsers but accept an honest bot UA
+        if (res.status === 403 || res.status === 429) {
+          const retry = await fetchLimited(u.href, { signal, headers: { ...headers, "User-Agent": BOT_USER_AGENT } }).catch(() => null);
+          if (retry?.ok) res = retry;
+        }
       } catch (e) {
         throw new RpcError("fetch_failed", (e as Error).message);
       }

@@ -38,7 +38,7 @@ export function registerTeamTools(ctx: AppContext, team: TeamInternal): void {
     {
       name: "delegate_task",
       category: "orchestration",
-      readOnly: true,
+      readOnly: false,
       description:
         "Delegate a concrete, self-contained task to a teammate (by name or id). The task is tracked on the thread's task board and the assignee starts working on it automatically (in parallel with other agents) once its dependencies are done. " +
         "Write the description so the assignee can work without asking: goal, files/areas to touch (and not to touch), constraints, context/links, and acceptance criteria. Returns the task id (use it in depends_on of later tasks). You are woken up automatically when your delegated tasks finish.",
@@ -88,7 +88,7 @@ export function registerTeamTools(ctx: AppContext, team: TeamInternal): void {
     {
       name: "message_agent",
       category: "orchestration",
-      readOnly: true,
+      readOnly: false,
       description:
         "Send a message to a teammate (by name or id) – this wakes them up so they can act or answer. Use \"user\" to post a visible message to the human, or \"all\" to broadcast to every agent in the thread. " +
         "Only send actionable content (questions, answers, hand-offs, findings); do not send acknowledgements.",
@@ -155,7 +155,7 @@ export function registerTeamTools(ctx: AppContext, team: TeamInternal): void {
     {
       name: "update_task",
       category: "orchestration",
-      readOnly: true,
+      readOnly: false,
       description:
         "Update a task's status. When you finish your assigned task call this with status \"done\" (or \"failed\" / \"blocked\" with the reason) and a concise result summary: what changed (files), how it was verified, open issues. The delegator reads this summary.",
       inputSchema: {
@@ -194,7 +194,7 @@ export function registerTeamTools(ctx: AppContext, team: TeamInternal): void {
     {
       name: "report_to_user",
       category: "orchestration",
-      readOnly: true,
+      readOnly: false,
       description: "Post a visible message to the user in the thread (progress update or final report). Keep it concise and in the user's language.",
       inputSchema: {
         type: "object",
