@@ -1,0 +1,142 @@
+/* Shell-only styles (layout separators, palette, small animations). Tokens come from src/index.css. */
+
+@keyframes hip-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes hip-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes hip-slide-down {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes hip-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-in {
+  animation: hip-pop-in 0.14s ease-out;
+}
+.animate-fade {
+  animation: hip-fade-in 0.2s ease-out;
+}
+.animate-slide-down {
+  animation: hip-slide-down 0.2s ease-out;
+}
+.animate-float {
+  animation: hip-float 5s ease-in-out infinite;
+}
+
+.text-gradient {
+  background: linear-gradient(135deg, #a78bfa, var(--color-accent-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.hip-glow {
+  background:
+    radial-gradient(600px 300px at 30% -10%, color-mix(in srgb, var(--color-accent) 22%, transparent), transparent 70%),
+    radial-gradient(500px 260px at 85% 0%, color-mix(in srgb, var(--color-accent-2) 14%, transparent), transparent 70%);
+}
+
+.hip-grid-bg {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--color-line) 45%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--color-line) 45%, transparent) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse at 50% 0%, black 20%, transparent 70%);
+}
+
+/* resizable separators: 1px line, wide invisible hit area */
+.hip-sep {
+  position: relative;
+  background: var(--color-line);
+  transition: background-color 0.15s;
+  outline: none;
+}
+.hip-sep.hip-sep-v {
+  width: 1px;
+}
+.hip-sep.hip-sep-h {
+  height: 1px;
+}
+.hip-sep::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.hip-sep.hip-sep-v::after {
+  left: -3px;
+  right: -3px;
+}
+.hip-sep.hip-sep-h::after {
+  top: -3px;
+  bottom: -3px;
+}
+.hip-sep[data-separator="hover"],
+.hip-sep[data-separator="active"],
+.hip-sep[data-separator="focus"] {
+  background: var(--color-accent);
+}
+
+/* cmdk palette */
+[cmdk-group-heading] {
+  padding: 8px 10px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+[cmdk-item] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--color-fg);
+  cursor: pointer;
+  user-select: none;
+}
+[cmdk-item][data-selected="true"] {
+  background: var(--color-hover);
+}
+[cmdk-item][data-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+[cmdk-empty] {
+  padding: 28px 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--color-muted);
+}
+
+/* sonner toast tuning */
+[data-sonner-toaster] [data-sonner-toast] {
+  font-family: var(--font-sans);
+}

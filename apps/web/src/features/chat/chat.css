@@ -1,0 +1,121 @@
+/* ───────── HipIDE chat feature styles ───────── */
+
+.chat-shimmer {
+  background: linear-gradient(90deg, var(--color-muted) 0%, var(--color-fg) 40%, var(--color-muted) 80%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: chat-shimmer 1.6s linear infinite;
+}
+@keyframes chat-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+.chat-row-static {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 80px;
+}
+
+.chat-md.chat-streaming > p:last-child::after,
+.chat-md.chat-streaming > ul:last-child > li:last-child::after,
+.chat-md.chat-streaming > ol:last-child > li:last-child::after,
+.chat-md.chat-streaming:empty::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 14px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  border-radius: 1px;
+  background: var(--color-accent);
+  animation: chat-blink 1s steps(2, start) infinite;
+}
+@keyframes chat-blink {
+  to { visibility: hidden; }
+}
+
+.chat-fade-in {
+  animation: chat-fade 160ms ease-out;
+}
+@keyframes chat-fade {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.chat-pulse-dot {
+  animation: chat-pulse 1.2s ease-in-out infinite;
+}
+@keyframes chat-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+/* markdown */
+.chat-md {
+  line-height: 1.6;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+.chat-md > :first-child { margin-top: 0; }
+.chat-md > :last-child { margin-bottom: 0; }
+.chat-md p { margin: 0.45em 0; }
+.chat-md h1, .chat-md h2, .chat-md h3, .chat-md h4 {
+  margin: 0.9em 0 0.4em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.chat-md h1 { font-size: 1.3em; }
+.chat-md h2 { font-size: 1.15em; }
+.chat-md h3 { font-size: 1.05em; }
+.chat-md h4 { font-size: 1em; color: var(--color-muted); }
+.chat-md ul, .chat-md ol { margin: 0.4em 0; padding-left: 1.4em; }
+.chat-md ul { list-style: disc; }
+.chat-md ol { list-style: decimal; }
+.chat-md li { margin: 0.15em 0; }
+.chat-md li > p { margin: 0.15em 0; }
+.chat-md li input[type="checkbox"] { margin-right: 0.4em; vertical-align: -1px; accent-color: var(--color-accent); }
+.chat-md .contains-task-list { list-style: none; padding-left: 0.4em; }
+.chat-md a { color: var(--color-accent-2); text-decoration: none; }
+.chat-md a:hover { text-decoration: underline; }
+.chat-md blockquote {
+  margin: 0.5em 0;
+  padding: 0.1em 0.8em;
+  border-left: 3px solid var(--color-line);
+  color: var(--color-muted);
+}
+.chat-md hr { border: 0; border-top: 1px solid var(--color-line); margin: 1em 0; }
+.chat-md strong { font-weight: 600; color: var(--color-fg); }
+.chat-md :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  padding: 0.1em 0.35em;
+  border-radius: 5px;
+  background: var(--color-elev);
+  border: 1px solid var(--color-line);
+}
+.chat-md table {
+  border-collapse: collapse;
+  margin: 0.6em 0;
+  font-size: 12.5px;
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.chat-md th, .chat-md td { border: 1px solid var(--color-line); padding: 4px 8px; text-align: left; }
+.chat-md th { background: var(--color-elev); font-weight: 600; }
+.chat-md pre { margin: 0; }
+.chat-md pre code.hljs,
+.chat-code code.hljs {
+  background: transparent;
+  padding: 0;
+}
+.chat-code pre {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.chat-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.chat-scroll::-webkit-scrollbar-thumb { background: var(--color-line); border-radius: 8px; }
