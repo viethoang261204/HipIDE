@@ -68,3 +68,8 @@ All live-updated from bus events and refetched on reconnect.
 - `@/features/editor/EditorArea` → `EditorArea()`; `@/features/editor/FileExplorer` → `FileExplorer()`
 - `@/features/terminal/TerminalPanel` → `TerminalPanel()`; `@/features/git/GitPanel` → `GitPanel()`
 - `@/features/settings/SettingsView` → `SettingsView()`
+
+## Round 2 notes
+- Round 1 agents were interrupted mid-work. Their partial files are on disk (and committed). If you are a round-2 agent: FIRST inspect everything already in your owned paths, keep what is good, finish what is missing, fix what is broken. Don't start over.
+- `npx tsc` does NOT work here. Typecheck with: `apps/server/node_modules/.bin/tsc -p apps/server/tsconfig.json --noEmit` and `apps/web/node_modules/.bin/tsc -p apps/web/tsconfig.json --noEmit` (grep for your paths).
+- Already finished (don't touch): core/ (#01), tools/mcp-bridge.ts + tools/web/ (#11), connectors/google/ (#12), features/settings/ (#19).
