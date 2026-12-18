@@ -33,3 +33,38 @@ Connectors (like claude.ai connectors): multiple Google accounts (OAuth) so that
 - Quality bar: production-grade, complete, no TODO stubs for core behaviour, good error messages (Vietnamese UI copy is welcome but English is fine), robust to failures (a broken provider must not crash the server).
 - UI bar: modern, dense, polished dark UI like Cursor / T3 Code / Linear. Smooth streaming, keyboard friendly, empty states, loading states.
 - When done, reply with a SHORT report: files created, what works, anything stubbed, any changes you need in frozen files or from other modules.
+
+## Cross-module conventions (everyone relies on these)
+- **Message streaming:** the engine emits `message.created` when an agent message starts (streaming=true), `message.updated` (full message) whenever the *structure* changes (a part is added, a tool_call status/output changes, streaming ends, usage set), and `message.delta` only to append text to an EXISTING part (`parts[partIndex]`: text/thinking → `.text += delta`; tool_call → `.output += delta`). Clients ignore a delta whose partIndex is out of range (the next `message.updated` repairs state).
+- **Link content:** when a user message contains URLs (or `chat.send.links`), the engine resolves them via `ctx.connectors.resolveLink` and stores a `link` part with `title`, `via` (e.g. "google:abc@gmail.com"), and `preview` = the fetched content (≤ 40k chars). `buildHistory` must include link previews as text for the model. Failures set `link.error`.
+- **Host MCP server name** for CLI agents is `hipide`, so in Claude Code its tools appear as `mcp__hipide__<tool>`.
+- **Orchestration tool names** (registered by the team module): `delegate_task`, `message_agent`, `list_agents`, `list_tasks`, `update_task`, `report_to_user`. Web tools: `read_link`, `web_fetch`, `web_search`. Builtin tools: `read_file`, `write_file`, `edit_file`, `list_dir`, `glob`, `grep`, `bash`, `git_status`, `git_diff`. MCP connector tools: `mcp__<server-slug>__<tool>`. Google: `gdrive_search`, `gdrive_read`. GitHub: `github_read`.
+- **Account choice:** an agent with `accountId=null` uses `settings.defaultAccountId` (kv) or else the first account with status "connected"; `model=null` uses `account.defaultModel` or the provider's first model.
+- **Shell on Windows:** `ctx.workspace.exec` runs commands with bash when available (Git Bash `C:\Program Files\Git\bin\bash.exe`), otherwise PowerShell. The `bash` tool description must say which.
+
+## Web data store – `apps/web/src/stores/data.ts` (owned by the shell agent; everyone else just imports it)
+```ts
+export function useProjects(): Project[];
+export function useProject(id: ID | null): Project | undefined;
+export function useThreads(projectId: ID | null): Thread[];        // sorted pinned → updatedAt desc
+export function useThread(id: ID | null): Thread | undefined;
+export function useAgents(): AgentProfile[];
+export function useAgent(id: ID | null): AgentProfile | undefined;
+export function useAccounts(): ProviderAccount[];
+export function useConnectors(): Connector[];
+export function useSettings(): Settings | null;
+export function useRuns(threadId?: ID | null): AgentRun[];          // active + recent runs, live via run.updated
+export function useApprovals(threadId?: ID | null): ApprovalRequest[]; // pending approvals, live
+```
+All live-updated from bus events and refetched on reconnect.
+
+## Web component entry points (fixed names, each owned by one agent)
+- `@/app/App` → `App` (shell)
+- `@/features/chat/ChatView` → `ChatView({ threadId }: { threadId: ID })`
+- `@/features/agents/AgentsPanel` → `AgentsPanel({ threadId }: { threadId: ID | null })` (right panel: live roster + runs)
+- `@/features/agents/AgentsManager` → `AgentsManager()` (settings tab: CRUD agents)
+- `@/features/agents/AgentEditor` → `AgentEditor({ agentId, open, onClose }: { agentId: ID | null; open: boolean; onClose(): void })` (null = create)
+- `@/features/tasks/TaskBoard` → `TaskBoard({ threadId, compact }: { threadId: ID | null; compact?: boolean })`
+- `@/features/editor/EditorArea` → `EditorArea()`; `@/features/editor/FileExplorer` → `FileExplorer()`
+- `@/features/terminal/TerminalPanel` → `TerminalPanel()`; `@/features/git/GitPanel` → `GitPanel()`
+- `@/features/settings/SettingsView` → `SettingsView()`
