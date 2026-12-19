@@ -1,6 +1,6 @@
 # HipIDE
 
-IDE "vibe coding" chạy trên máy bạn, với **nhiều AI agent làm việc như một team**: chat với 1 agent, hoặc tạo cuộc chat team để agent Lead lập kế hoạch, chia việc cho Coder / Reviewer / Tester / Researcher / Designer chạy song song. Các agent nhắn tin cho nhau và cho bạn ngay trong đoạn chat.
+IDE "vibe coding" chạy trên máy bạn, với **nhiều AI agent làm việc như một team**: chat với 1 agent, hoặc chat nhóm: cả nhóm đều trả lời, giao việc thì tự nhận hoặc tự chia nhau rồi làm song song. Mỗi tài khoản AI bạn thêm vào là một thành viên của nhóm.
 
 ## Tính năng
 - **Chat đa agent**: chế độ solo / team, @mention agent, task board (kanban), sơ đồ team trực tiếp, duyệt (approve) từng thao tác nguy hiểm.

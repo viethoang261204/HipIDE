@@ -20,7 +20,7 @@ export function Welcome() {
   const projectId = useApp((s) => s.projectId);
   const project = useProject(projectId);
   const accounts = useAccounts();
-  const teamSize = useAgents().filter((a) => a.enabled).length;
+  const members = useAgents().filter((a) => a.enabled);
   const [text, setText] = useState("");
   const [mode, setMode] = useState<ThreadMode>("solo");
   const [sending, setSending] = useState(false);
@@ -72,13 +72,13 @@ export function Welcome() {
                   }
                 }}
                 aria-label="Tin nhắn đầu tiên"
-                placeholder={mode === "team" ? "Giao việc cho cả team…" : "Nhắn cho agent…"}
+                placeholder={mode === "team" ? "Nhắn cho cả nhóm…" : "Nhắn cho agent…"}
                 className="block w-full resize-none bg-transparent px-4 pb-2 pt-3.5 text-[14px] leading-relaxed text-fg outline-none placeholder:text-faint"
               />
               <div className="flex items-center gap-3 px-2.5 pb-2.5">
                 <Tabs<ThreadMode> value={mode} onChange={setMode} items={[{ value: "solo", label: "Solo" }, { value: "team", label: "Team" }]} />
                 <span className="min-w-0 flex-1 truncate text-[12px] text-muted">
-                  {mode === "team" ? `Lead chia việc cho ${teamSize} agent chạy song song` : "Một agent trả lời"}
+                  {mode === "team" ? (members.length ? `Chat nhóm với ${members.map((a) => a.name).join(", ")}` : "Chat nhóm") : "Một agent trả lời"}
                 </span>
                 <Button size="sm" variant="ghost" onClick={() => useShell.getState().openNewThread(mode)}>
                   Chọn agent

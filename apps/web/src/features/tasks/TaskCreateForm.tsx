@@ -63,7 +63,7 @@ export function TaskCreateForm({ threadId, tasks, numberOf, onDone }: { threadId
       <div>
         <Label hint="Assigned agents pick up the task automatically when the team runs">Assignee</Label>
         <Select className="w-full" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-          <option value="">Unassigned (lead decides)</option>
+          <option value="">Unassigned (anyone can take it)</option>
           {agents.map(({ agent, inThread }) => (
             <option key={agent.id} value={agent.id}>
               {agent.name}

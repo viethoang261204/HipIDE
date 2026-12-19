@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AgentProfile, ID, RpcResult } from "@hipide/shared";
-import { AlertTriangle, Copy, Crown, LayoutTemplate, Pencil, Plus, Search, Trash2, User, Users } from "lucide-react";
+import { AlertTriangle, Copy, LayoutTemplate, Pencil, Plus, Search, Trash2, User, Users } from "lucide-react";
 import { AgentAvatar, Badge, Button, Empty, Input, Label, Modal, Select, Spinner, cn, toast } from "@/components/ui";
 import { rpc } from "@/lib/rpc";
 import { useApp } from "@/stores/app";
@@ -34,7 +34,7 @@ export function AgentsManager() {
 
   const orphanAgents = agents.filter((a) => a.enabled && (!a.accountId || !accounts.some((x) => x.id === a.accountId)));
 
-  const updateSettings = async (patch: { defaultAgentId?: ID | null; defaultLeadAgentId?: ID | null }) => {
+  const updateSettings = async (patch: { defaultAgentId?: ID | null }) => {
     try {
       await rpc("settings.update", patch);
       toast.success("Defaults updated");
@@ -111,26 +111,6 @@ export function AgentsManager() {
             ))}
           </Select>
         </div>
-        <div>
-          <Label hint="Plans and delegates work in new team chats">
-            <span className="inline-flex items-center gap-1">
-              <Crown className="h-3.5 w-3.5 text-warn" /> Default team lead
-            </span>
-          </Label>
-          <Select
-            className="w-full"
-            value={settings?.defaultLeadAgentId ?? ""}
-            disabled={!settings}
-            onChange={(e) => updateSettings({ defaultLeadAgentId: e.target.value || null })}
-          >
-            <option value="">— First orchestrator —</option>
-            {agents.map((a) => (
-              <option key={a.id} value={a.id} disabled={!a.enabled}>
-                {a.name} · {roleLabel(a.role)}
-              </option>
-            ))}
-          </Select>
-        </div>
       </div>
 
       {!hasFallbackAccount && orphanAgents.length > 0 && (
@@ -176,7 +156,6 @@ export function AgentsManager() {
             const acc = a.accountId ? accounts.find((x) => x.id === a.accountId) : undefined;
             const perm = permissionInfo(a.permissionMode);
             const isDefault = settings?.defaultAgentId === a.id;
-            const isLead = settings?.defaultLeadAgentId === a.id;
             const missingAccount = !!a.accountId && !acc;
             return (
               <div
@@ -191,10 +170,9 @@ export function AgentsManager() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate text-[13px] font-semibold">{a.name}</span>
-                      {isLead && <Crown className="h-3 w-3 shrink-0 text-warn" aria-label="Default lead" />}
                       {isDefault && <Badge tone="accent">default</Badge>}
                     </div>
-                    <div className="text-[11px] text-muted">{roleLabel(a.role)}</div>
+                    {a.role !== "custom" && <div className="text-[11px] text-muted">{roleLabel(a.role)}</div>}
                   </div>
                   <Toggle checked={a.enabled} onChange={(v) => toggleEnabled(a, v)} />
                 </div>
@@ -263,7 +241,7 @@ export function AgentsManager() {
             <AgentAvatar avatar={deleting.avatar} color={deleting.color} size={30} />
             <div>
               Delete <b>{deleting.name}</b>? It will be removed from all threads. Past messages stay in history.
-              {(settings?.defaultAgentId === deleting.id || settings?.defaultLeadAgentId === deleting.id) && (
+              {settings?.defaultAgentId === deleting.id && (
                 <div className="mt-2 text-xs text-warn">This agent is currently a default; the default will be reset.</div>
               )}
             </div>

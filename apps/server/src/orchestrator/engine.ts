@@ -41,14 +41,22 @@ export const HOST_MCP_CATEGORIES = new Set(["orchestration", "web", "connector"]
 
 type ToolCallPart = Extract<ContentPart, { type: "tool_call" }>;
 
+/** tool steps in a group chat turn; real work has its own run */
+const TALK_STEPS = 10;
+
+/** group chat: members keep talking in the "chat" lane while their task runs in the "work" lane */
+type Lane = "chat" | "work";
+
 interface QueueEntry {
   run: AgentRun;
   req: RunRequest;
+  lane: Lane;
 }
 
 interface ActiveEntry {
   run: AgentRun;
   req: RunRequest;
+  lane: Lane;
   abort: AbortController;
 }
 
@@ -310,6 +318,13 @@ class MessageStream {
   }
 }
 
+/** Codex sometimes sends the same short answer twice (as a progress note and as the final answer) */
+function dropRepeat(text: string): string {
+  const t = text.trim();
+  const half = t.slice(0, Math.floor(t.length / 2)).trimEnd();
+  return half && /^\s*\n/.test(t.slice(half.length)) && t.slice(half.length).trim() === half ? half : text;
+}
+
 // ───────────────────────── Engine ─────────────────────────
 
 export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngineImpl {
@@ -318,7 +333,7 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
   const active = new Map<ID, ActiveEntry>();
   let pumping = false;
 
-  const key = (threadId: ID, agentId: ID) => `${threadId}\u0000${agentId}`;
+  const key = (e: { run: AgentRun; lane: Lane }) => `${e.run.threadId}\u0000${e.run.agentId}\u0000${e.lane}`;
   const coordinator = () => opts.getCoordinator();
 
   function emitRun(run: AgentRun) {
@@ -394,7 +409,8 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
       status: "queued",
       startedAt: Date.now(),
     });
-    queue.push({ run, req: { ...req, taskId } });
+    const lane: Lane = !taskId && ctx.repos.threads.get(req.threadId)?.mode === "team" ? "chat" : "work";
+    queue.push({ run, req: { ...req, taskId }, lane });
     emitRun({ ...run });
     refreshThreadStatus(req.threadId);
     queueMicrotask(pump);
@@ -407,12 +423,12 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
     try {
       const cap = maxParallel();
       while (active.size < cap) {
-        const busy = new Set([...active.values()].map((a) => key(a.run.threadId, a.run.agentId)));
-        const idx = queue.findIndex((q) => !busy.has(key(q.run.threadId, q.run.agentId)));
+        const busy = new Set([...active.values()].map(key));
+        const idx = queue.findIndex((q) => !busy.has(key(q)));
         if (idx < 0) break;
         const [entry] = queue.splice(idx, 1);
         const abort = new AbortController();
-        const a: ActiveEntry = { run: entry!.run, req: entry!.req, abort };
+        const a: ActiveEntry = { run: entry!.run, req: entry!.req, lane: entry!.lane, abort };
         active.set(a.run.id, a);
         void execute(a)
           .catch((e) => ctx.log.error("run crashed", e))
@@ -626,13 +642,14 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
         .filter((x): x is AgentProfile => !!x);
       const system = coordinator().buildSystemPrompt({ thread, agent, task, project, teammates });
 
-      const tools = resolveTools(thread, agent);
+      const talkOnly = a.lane === "chat";
+      const tools = resolveTools(thread, agent, task, talkOnly);
       const history = buildHistory(thread, agent, task, req.trigger, created.id);
 
       if (provider.info.selfExecutesTools) {
-        await runAgentProvider({ provider, account, model, system, history, tools, thread, agent, project, run, signal, stream, setActivity });
+        await runAgentProvider({ provider, account, model, system, history, tools, thread, agent, project, run, signal, stream, setActivity, talkOnly });
       } else {
-        await runModelProvider({ provider, account, model, system, history, tools, thread, agent, project, run, signal, stream, setActivity });
+        await runModelProvider({ provider, account, model, system, history, tools, thread, agent, project, run, signal, stream, setActivity, talkOnly });
       }
       if (signal.aborted) finalStatus = "cancelled";
     } catch (e) {
@@ -662,8 +679,17 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
     let messageId: ID | null = null;
     if (stream) {
       messageId = stream.msg.id;
+      if (a.lane === "chat") {
+        // CLI members use the board over MCP, so the cards of the tasks they put there are added here
+        const shown = new Set(stream.msg.parts.map((p) => (p.type === "task_ref" ? p.taskId : "")));
+        for (const t of ctx.repos.tasks.listByThread(run.threadId)) {
+          if (t.createdByAgentId === run.agentId && t.createdAt >= run.startedAt && !shown.has(t.id)) stream.addPart({ type: "task_ref", taskId: t.id });
+        }
+      }
+      stream.textOf(); // flush pending deltas before touching the parts
       for (let i = 0; i < stream.msg.parts.length; i++) {
         const p = stream.msg.parts[i]!;
+        if (p.type === "text") p.text = dropRepeat(p.text);
         if (p.type === "tool_call" && (p.status === "pending" || p.status === "running" || p.status === "awaiting-approval")) {
           const st: ToolCallStatus = finalStatus === "done" ? "done" : "error";
           p.status = st;
@@ -684,15 +710,18 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
     safeFinished(run, finalText, messageId);
   }
 
-  function resolveTools(thread: Thread, agent: AgentProfile): Tool[] {
+  /** talkOnly: in a group chat turn members only read and coordinate; changes happen inside a claimed task */
+  function resolveTools(thread: Thread, agent: AgentProfile, task: Task | null, talkOnly: boolean): Tool[] {
     const names: string[] = [];
     try {
       for (const t of ctx.tools.forAgent(agent.tools ?? [])) names.push(t.name);
     } catch (e) {
       ctx.log.warn("tools.forAgent failed", e);
     }
+    let granted: string[] = [];
     try {
-      for (const n of coordinator().extraTools(thread, agent)) names.push(n);
+      granted = coordinator().extraTools(thread, agent, task);
+      names.push(...granted);
     } catch (e) {
       ctx.log.warn("coordinator.extraTools failed", e);
     }
@@ -703,7 +732,9 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
       seen.add(n);
       const t = ctx.tools.get(n);
       if (!t) continue;
-      if (agent.permissionMode === "read-only" && !(t.readOnly || t.category === "orchestration")) continue;
+      // a group chat has its own coordination tools; the solo ones (broadcasts…) would only add noise
+      if (thread.mode === "team" && t.category === "orchestration" && !granted.includes(n)) continue;
+      if ((talkOnly || agent.permissionMode === "read-only") && !(t.readOnly || t.category === "orchestration")) continue;
       out.push(t);
     }
     return out;
@@ -745,6 +776,7 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
     signal: AbortSignal;
     stream: MessageStream;
     setActivity: (t: string) => void;
+    talkOnly: boolean;
   }
 
   /** call provider.run so that nothing it does can crash us; returns error message if any */
@@ -801,7 +833,8 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
     const allowed = new Map(tools.map((t) => [t.name, t]));
     const history = [...args.history];
 
-    for (let step = 0; step < MAX_STEPS; step++) {
+    const maxSteps = args.talkOnly ? TALK_STEPS : MAX_STEPS;
+    for (let step = 0; step < maxSteps; step++) {
       if (signal.aborted) return;
       const state: { error?: string; stopReason?: string } = {};
       const calls: Array<{ callId: string; name: string; input: unknown; index: number }> = [];
@@ -855,6 +888,8 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
         ];
 
       const results = await Promise.all(calls.map((c) => executeToolCall(args, allowed, c)));
+      const last = results[results.length - 1];
+      if (last && args.talkOnly && step >= maxSteps - 3) last.content += "\n\n[HipIDE]: Enough looking around. Say what you have to say and end your turn now.";
       history.push({ role: "assistant", content: blocks });
       history.push({
         role: "user",
@@ -862,7 +897,7 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
       });
       if (signal.aborted) return;
     }
-    stream.addPart({ type: "text", text: `⚠️ Stopped after ${MAX_STEPS} tool steps. Send a message to continue.` });
+    if (!args.talkOnly) stream.addPart({ type: "text", text: `⚠️ Stopped after ${MAX_STEPS} tool steps. Send a message to continue.` });
   }
 
   async function executeToolCall(
@@ -977,10 +1012,11 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
 
   async function runAgentProvider(args: RunArgs) {
     const { provider, account, model, system, history, tools, thread, agent, project, run, signal, stream } = args;
-    const sessionKvKey = `session:${thread.id}:${agent.id}`;
+    // group chat: a resumed session would miss what the others wrote meanwhile, so send the transcript instead
+    const sessionKvKey = thread.mode === "team" ? null : `session:${thread.id}:${agent.id}`;
     let sessionKey: string | null = null;
     try {
-      sessionKey = ctx.repos.kv.get<string>(sessionKvKey);
+      if (sessionKvKey) sessionKey = ctx.repos.kv.get<string>(sessionKvKey);
     } catch {
       /* ignore */
     }
@@ -1013,12 +1049,13 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
           history,
           tools: tools.map(toSpec),
           cwd: project.rootPath,
-          permissionMode: agent.permissionMode,
+          permissionMode: args.talkOnly ? "ask" : agent.permissionMode,
           signal,
           sessionKey,
           hostMcp: bridge ? { name: "hipide", url: bridge.url } : null,
           extraMcpServers,
           requestApproval: async (r) => {
+            if (args.talkOnly) return "deny";
             const idx = stream.findToolPart(r.callId);
             if (idx >= 0) stream.updateToolPart(idx, { status: "awaiting-approval" });
             const decision = await approvals.request(
@@ -1038,7 +1075,7 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
             if (e.status === "running" || e.status === "pending") args.setActivity(`${e.name}`);
           } else if (e.type === "session") {
             try {
-              ctx.repos.kv.set(sessionKvKey, e.sessionKey);
+              if (sessionKvKey) ctx.repos.kv.set(sessionKvKey, e.sessionKey);
             } catch (err) {
               ctx.log.warn("store session key failed", err);
             }

@@ -36,24 +36,11 @@ export function defaultSoloAgent(): AgentProfile | undefined {
   );
 }
 
-/** Default lead for a team chat: settings.defaultLeadAgentId → orchestrator → planner → first. */
-export function defaultLeadAgent(candidates?: AgentProfile[]): AgentProfile | undefined {
-  const { settings } = dataStore.get();
-  const agents = candidates ?? enabledAgents();
-  return (
-    agents.find((a) => a.id === settings?.defaultLeadAgentId) ??
-    agents.find((a) => a.role === "orchestrator") ??
-    agents.find((a) => a.role === "planner") ??
-    agents[0]
-  );
-}
-
 export interface CreateThreadOpts {
   projectId?: ID | null;
   title?: string;
   mode?: ThreadMode;
   participantAgentIds?: ID[];
-  leadAgentId?: ID | null;
   /** optional first message sent right after creation */
   firstMessage?: string;
 }
@@ -67,7 +54,6 @@ export async function createThread(opts: CreateThreadOpts = {}): Promise<Thread 
   }
   const mode = opts.mode ?? "solo";
   let participantAgentIds = opts.participantAgentIds;
-  let leadAgentId = opts.leadAgentId;
   if (!participantAgentIds) {
     if (mode === "solo") {
       const a = defaultSoloAgent();
@@ -76,18 +62,13 @@ export async function createThread(opts: CreateThreadOpts = {}): Promise<Thread 
       participantAgentIds = enabledAgents().map((a) => a.id);
     }
   }
-  if (mode === "team" && leadAgentId === undefined) {
-    const cands = enabledAgents().filter((a) => participantAgentIds?.includes(a.id));
-    leadAgentId = defaultLeadAgent(cands.length ? cands : undefined)?.id ?? null;
-  }
-  if (mode === "solo" && leadAgentId === undefined) leadAgentId = participantAgentIds?.[0] ?? null;
   try {
     const thread = await rpc("threads.create", {
       projectId,
       title: opts.title?.trim() || undefined,
       mode,
       participantAgentIds,
-      leadAgentId,
+      leadAgentId: null,
     });
     dataStore.upsertThread(thread);
     openThread(thread.id);

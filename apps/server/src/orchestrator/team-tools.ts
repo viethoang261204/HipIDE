@@ -1,5 +1,5 @@
 /**
- * Orchestration tools (delegate_task, message_agent, list_agents, list_tasks, update_task, report_to_user).
+ * Orchestration tools (claim_task, delegate_task, message_agent, list_agents, list_tasks, update_task, report_to_user).
  * Registered into ctx.tools when the team coordinator is created.
  */
 import type { TaskStatus } from "@hipide/shared";
@@ -36,6 +36,37 @@ async function guard(fn: () => Promise<ToolResult> | ToolResult): Promise<ToolRe
 export function registerTeamTools(ctx: AppContext, team: TeamInternal): void {
   const tools: Tool[] = [
     {
+      name: "claim_task",
+      category: "orchestration",
+      readOnly: false,
+      description:
+        "Group chat: take a piece of work yourself. Give title + description for new work, or task_id to take a task that is open, blocked or failed (also to resume your own). It goes on the board everybody sees, and you start working on it after this message. " +
+        "If somebody changed the board in the meantime nothing is taken and you get the new board: read it, then decide again.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          title: { type: "string", description: "Short title of the part you take" },
+          description: { type: "string", description: "What you will do, which files you will touch, how you will check it" },
+          task_id: { type: "string", description: "Take this existing task instead of creating one" },
+          depends_on: { type: "array", items: { type: "string" }, description: "Task ids that must be done first" },
+        },
+        additionalProperties: false,
+      },
+      summarize: (i: any) => `Take "${str(i?.title) || str(i?.task_id)}"`,
+      execute: (input: any, t: ToolContext) =>
+        guard(() => {
+          const taskId = str(input?.task_id ?? input?.taskId);
+          const title = str(input?.title);
+          if (!taskId && !title) return err("Give a 'title' (new work) or a 'task_id' (existing task).");
+          const { task, note } = team.claim(
+            { threadId: t.threadId, agentId: t.agentId, taskId: taskId || null, title, description: str(input?.description), dependsOn: strList(input?.depends_on ?? input?.dependsOn) },
+            t.runId,
+          );
+          if (!task) return { content: note };
+          return { content: `It is yours: "${task.title}" (id ${task.id}). ${note}`, parts: [{ type: "task_ref", taskId: task.id }] };
+        }),
+    },
+    {
       name: "delegate_task",
       category: "orchestration",
       readOnly: false,
@@ -67,6 +98,8 @@ export function registerTeamTools(ctx: AppContext, team: TeamInternal): void {
           const a = team.resolveAgent(thread, ref);
           if ("error" in a) return err(a.error);
           if (a.id === t.agentId) return err("You cannot delegate a task to yourself – just do it, or pick a teammate.");
+          const stale = thread.mode === "team" ? team.staleBoard(t.threadId, t.agentId, t.runId) : null;
+          if (stale) return { content: stale };
           const { task, note } = await team.delegate(
             {
               threadId: t.threadId,
@@ -132,7 +165,7 @@ export function registerTeamTools(ctx: AppContext, team: TeamInternal): void {
       name: "list_agents",
       category: "orchestration",
       readOnly: true,
-      description: "List agents available in this thread (name, role, lead, busy/idle, description) and other enabled agents that can be pulled in.",
+      description: "List agents available in this thread (name, role, busy/idle, description) and other enabled agents that can be pulled in.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       execute: (_input: any, t: ToolContext) =>
         guard(() => {
@@ -186,7 +219,7 @@ export function registerTeamTools(ctx: AppContext, team: TeamInternal): void {
           }
           const task = team.updateTaskFromAgent({ threadId: t.threadId, agentId: t.agentId, runId: t.runId, taskId, status, result: result || undefined });
           return {
-            content: `Task ${task.id} "${task.title}" is now ${task.status}.${status === "done" ? " The delegator will be notified when your run ends — finish with a one-line wrap-up." : ""}`,
+            content: `Task ${task.id} "${task.title}" is now ${task.status}.${status === "done" ? " Finish with a short wrap-up message." : ""}`,
             parts: [{ type: "task_ref", taskId: task.id }],
           };
         }),

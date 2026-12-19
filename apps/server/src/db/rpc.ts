@@ -244,7 +244,7 @@ export function registerDbRpc(ctx: AppContext): void {
   const sanitiseAgentPatch = (p: Record<string, unknown>, creating: boolean): Partial<AgentProfile> => {
     const out: Partial<AgentProfile> = {};
     if (p.name !== undefined || creating) out.name = str(p.name, "name", { required: true, max: 80 });
-    if (p.avatar !== undefined) out.avatar = str(p.avatar, "avatar", { max: 16 }) ?? "";
+    if (p.avatar !== undefined) out.avatar = str(p.avatar, "avatar", { max: 64 }) ?? "";
     if (p.color !== undefined) {
       const c = str(p.color, "color", { max: 32 }) ?? "";
       if (c && !/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(c)) throw new RpcError("invalid_params", `"color" must be a hex colour`);

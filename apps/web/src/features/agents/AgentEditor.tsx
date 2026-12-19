@@ -278,7 +278,7 @@ export function AgentEditor({ agentId, open, onClose, initial }: { agentId: ID |
             </Select>
           </div>
           <div>
-            <Label hint="Shown to teammates so the lead knows whom to delegate to">Description</Label>
+            <Label hint="Shown to the other members of a group chat">Description</Label>
             <Textarea rows={2} value={form.description} onChange={(e) => set("description", e.target.value)} placeholder="What is this agent good at?" />
           </div>
         </div>

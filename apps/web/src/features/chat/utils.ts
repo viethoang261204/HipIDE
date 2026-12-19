@@ -87,17 +87,6 @@ export function shortModel(model: string): string {
   return model.replace(/^(anthropic|openai|google|models)\//, "").replace(/-\d{8}$/, "");
 }
 
-export const ROLE_LABEL: Record<string, string> = {
-  orchestrator: "Lead",
-  planner: "Planner",
-  coder: "Coder",
-  reviewer: "Reviewer",
-  tester: "Tester",
-  researcher: "Researcher",
-  designer: "Designer",
-  custom: "Agent",
-};
-
 // ───────────── tools ─────────────
 
 export type ToolFamily = "read" | "edit" | "bash" | "grep" | "web" | "drive" | "delegate" | "mcp" | "git" | "todo" | "other";
@@ -116,7 +105,7 @@ export function toolFamily(tool: string): ToolFamily {
   if (/^git_/.test(l)) return "git";
   if (/^gdrive_/.test(l)) return "drive";
   if (/^(read_link|web_fetch|web_search|webfetch|websearch|github_read|fetch)$/.test(l)) return "web";
-  if (/^(delegate_task|message_agent|list_agents|list_tasks|update_task|report_to_user|task|agent)$/.test(l)) return "delegate";
+  if (/^(claim_task|delegate_task|message_agent|list_agents|list_tasks|update_task|report_to_user|task|agent)$/.test(l)) return "delegate";
   if (/^(todowrite|todo_write|update_plan)$/.test(l)) return "todo";
   if (l.startsWith("mcp__")) return "mcp";
   return "other";

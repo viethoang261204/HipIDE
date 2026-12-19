@@ -5,7 +5,7 @@
 import "./chat.css";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AgentProfile, AgentRun, ID, Thread } from "@hipide/shared";
-import { AlertTriangle, ArrowDown, Bug, Compass, Eye, FlaskConical, Map as MapIcon, RotateCcw, Sparkles, Square, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, Bug, Compass, Eye, FlaskConical, RotateCcw, Sparkles, Square, X } from "lucide-react";
 import { rpc } from "@/lib/rpc";
 import { useApp } from "@/stores/app";
 import { useAgents, useApprovals, useRuns, useThread } from "@/stores/data";
@@ -419,10 +419,10 @@ const SOLO_SUGGESTIONS = [
 ];
 
 const TEAM_SUGGESTIONS = [
-  { icon: MapIcon, title: "Lập kế hoạch tính năng", text: "Lập kế hoạch và chia task cho team để xây dựng tính năng: " },
-  { icon: Bug, title: "Rà soát toàn bộ", text: "Cả team rà soát project: một người tìm bug, một người review code, một người viết test. Tổng hợp kết quả cho tôi." },
-  { icon: FlaskConical, title: "Tăng độ phủ test", text: "Phân tích độ phủ test hiện tại, chia module cho các agent viết test song song." },
-  { icon: Compass, title: "Nghiên cứu & đề xuất", text: "Nghiên cứu cách tốt nhất để cải thiện hiệu năng của project và đề xuất kế hoạch." },
+  { title: "Xin chào cả nhóm", text: "Xin chào cả nhóm" },
+  { title: "Làm một tính năng", text: "Cả nhóm cùng làm tính năng này, tự chia việc với nhau nhé: " },
+  { title: "Rà soát project", text: "Cả nhóm rà soát project này: tìm bug, xem lại code và viết test. Tự chia nhau rồi báo lại kết quả." },
+  { title: "Bàn cách làm", text: "Mọi người đọc qua project rồi bàn xem nên cải thiện gì trước." },
 ];
 
 function EmptyThread({ thread, onPick }: { thread: Thread; onPick: (text: string) => void }) {
@@ -430,7 +430,7 @@ function EmptyThread({ thread, onPick }: { thread: Thread; onPick: (text: string
   const participants = thread.participantAgentIds.map((id) => agents.find((a) => a.id === id)).filter((a): a is AgentProfile => !!a);
   const team = thread.mode === "team";
   const list = team ? TEAM_SUGGESTIONS : SOLO_SUGGESTIONS;
-  const main = participants.find((p) => p.id === thread.leadAgentId) ?? participants[0];
+  const main = participants[0];
   return (
     <div className="mx-auto flex max-w-[620px] flex-col items-start px-2 pb-4 pt-[12vh]">
       <div className="mb-4 flex gap-1.5">
@@ -441,11 +441,11 @@ function EmptyThread({ thread, onPick }: { thread: Thread; onPick: (text: string
         ))}
       </div>
       <div className="text-[17px] font-semibold text-fg">
-        {team ? `Team ${participants.length} agent sẵn sàng` : main ? `Chat với ${main.name}` : "Bắt đầu trò chuyện"}
+        {team ? (participants.length ? `Nhóm có ${participants.map((p) => p.name).join(", ")}` : "Nhóm chưa có ai") : main ? `Chat với ${main.name}` : "Bắt đầu trò chuyện"}
       </div>
       <div className="mt-1 max-w-md text-[12.5px] text-muted">
         {team
-          ? `${main ? main.name + " sẽ" : "Lead sẽ"} lập kế hoạch, chia task và giao cho các agent chạy song song. Gõ @ để gọi trực tiếp một agent.`
+          ? "Nhắn gì thì cả nhóm đều thấy và trả lời. Giao việc thì các bạn ấy tự nhận hoặc tự chia nhau. Gõ @ để hỏi riêng một người."
           : main?.description || "Hỏi bất cứ điều gì về project, dán link Google Docs / GitHub, hoặc kéo thả file vào đây."}
       </div>
       <ul className="-ml-2 mt-5 w-full">

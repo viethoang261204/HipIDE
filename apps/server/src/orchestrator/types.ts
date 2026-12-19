@@ -39,12 +39,12 @@ export interface RunOutcome {
 }
 
 export interface TeamCoordinator {
-  /** which agents should respond to this user message (in team mode usually the lead only, unless @mentioned) */
+  /** which agents should respond to this user message (team threads: every member, unless someone is @mentioned) */
   routeUserMessage(thread: Thread, message: Message, mentionAgentIds: ID[]): ID[];
   /** full system prompt for a run */
   buildSystemPrompt(args: { thread: Thread; agent: AgentProfile; task: Task | null; project: Project; teammates: AgentProfile[] }): string;
-  /** extra HipIDE tool names granted for this run (e.g. delegate_task for the lead in team mode) */
-  extraTools(thread: Thread, agent: AgentProfile): string[];
+  /** extra HipIDE tool names granted for this run (e.g. claim_task in a group chat) */
+  extraTools(thread: Thread, agent: AgentProfile, task?: Task | null): string[];
   /**
    * Convert thread messages into this agent's provider history.
    * Messages by others are rendered as user-role text prefixed with "[Name]:"; internal DMs only visible to sender/recipient.

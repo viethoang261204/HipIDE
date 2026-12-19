@@ -1,5 +1,5 @@
 /**
- * Built-in agent definitions: the default team seeded on first run + extra templates
+ * Built-in agent definitions: role templates
  * offered by `agents.templates`.
  */
 import type { AgentProfile } from "@hipide/shared";
@@ -250,7 +250,7 @@ Rules:
 
 ${SHARED_RULES}`;
 
-/** The default team seeded on first run. Order matters (Lead first). */
+/** Optional role templates. Older versions seeded these as the default team (see members.ts). */
 export const DEFAULT_TEAM: AgentTemplate[] = [
   {
     name: "Lead",
@@ -378,5 +378,5 @@ ${SHARED_RULES}
 
 Teamwork:
 - When working on a delegated task, keep to its scope and report the outcome with update_task.
-- Ask Lead or other agents with message_agent when you need information or a decision.`;
+- Ask the other agents or the user when you need information or a decision.`;
 }

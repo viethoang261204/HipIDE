@@ -4,6 +4,7 @@
  * the wording can be tuned without touching coordination logic.
  */
 import type { AgentProfile, Project, Task, Thread } from "@hipide/shared";
+import { allTemplates, defaultSystemPrompt } from "../db/templates.ts";
 
 export interface RosterEntry {
   agent: AgentProfile;
@@ -11,7 +12,6 @@ export interface RosterEntry {
   /** short live status line if busy */
   activity?: string;
   inThread: boolean;
-  isLead: boolean;
   isSelf: boolean;
 }
 
@@ -25,7 +25,8 @@ export interface SystemPromptInput {
   roster: RosterEntry[];
   /** HipIDE orchestration tools granted for this run */
   orchestrationTools: string[];
-  isLead: boolean;
+  /** the user wrote this agent's system prompt (not a built-in role template) */
+  customPersona: boolean;
   /** agent runs on a CLI provider (Claude Code / Codex / Gemini CLI): host tools come through MCP */
   isCliAgent: boolean;
   env: { platform: string; shell: string; date: string };
@@ -50,6 +51,13 @@ export function clip(s: string, max: number): string {
   return s.length <= max ? s : s.slice(0, max) + `\n…[truncated ${s.length - max} chars]`;
 }
 
+/** built-in role prompts ("You are Lead…") don't apply in a group chat of equals */
+export function isStockPersona(a: AgentProfile): boolean {
+  const p = a.systemPrompt.trim();
+  const generated = defaultSystemPrompt(a.name).split("\n")[0]!;
+  return p.startsWith(generated) || allTemplates().some((t) => t.systemPrompt.trim() === p);
+}
+
 function toolName(name: string, cli: boolean): string {
   return cli ? `mcp__hipide__${name}` : name;
 }
@@ -59,7 +67,6 @@ function rosterBlock(roster: RosterEntry[]): string {
   const others = roster.filter((r) => !r.inThread && r.agent.enabled);
   const line = (r: RosterEntry) => {
     const tags: string[] = [r.agent.role];
-    if (r.isLead) tags.push("lead");
     if (r.isSelf) tags.push("YOU");
     const state = r.busy ? `busy${r.activity ? ` – ${r.activity}` : ""}` : "idle";
     const desc = r.agent.description?.trim() || ROLE_HINT[r.agent.role] || "";
@@ -81,23 +88,27 @@ export function buildSystemPromptText(p: SystemPromptInput): string {
   const sections: string[] = [];
 
   // 1. The agent's own persona
+  const group = p.thread.mode === "team";
   const persona = p.agent.systemPrompt?.trim();
-  sections.push(
-    persona ||
-      `You are ${p.agent.name}, a ${p.agent.role} agent (${ROLE_HINT[p.agent.role] ?? "general"}).${
-        p.agent.description ? ` ${p.agent.description}` : ""
-      }`,
-  );
+  if (group) sections.push(`You are ${p.agent.name}, a member of a group chat with the user and other AI assistants.${p.customPersona ? `\n\nWhat the user told you about yourself:\n${persona}` : ""}`);
+  else {
+    sections.push(
+      persona ||
+        `You are ${p.agent.name}, ${p.agent.role === "custom" ? "an AI coding assistant" : `a ${p.agent.role} agent (${ROLE_HINT[p.agent.role] ?? "general"})`}.${
+          p.agent.description ? ` ${p.agent.description}` : ""
+        }`,
+    );
+  }
 
   // 2. Environment
   sections.push(
     [
       "# Environment (HipIDE)",
-      `You are **${p.agent.name}** (role: ${p.agent.role}) working inside HipIDE, a local multi-agent coding IDE.`,
+      `You are **${p.agent.name}** working inside HipIDE, a local multi-agent coding IDE.`,
       `- Project: **${p.project.name}** — root \`${p.project.rootPath}\` (tool paths are relative to this root, use forward slashes).`,
       `- OS: ${p.env.platform}; shell for the bash tool: ${p.env.shell}.`,
       `- Today: ${p.env.date}.`,
-      `- Thread: "${p.thread.title}" — mode **${p.thread.mode}**${p.thread.mode === "team" ? (p.isLead ? " (you are the LEAD)" : " (you are a teammate)") : ""}.`,
+      `- Chat: "${p.thread.title}".`,
     ].join("\n"),
   );
 
@@ -114,7 +125,8 @@ export function buildSystemPromptText(p: SystemPromptInput): string {
   );
 
   // 4. Team
-  if (p.thread.mode === "team" || p.orchestrationTools.length > 0) {
+  if (group) sections.push(groupChatSection(p, T));
+  else if (p.orchestrationTools.length > 0) {
     const team: string[] = ["# Team"];
     team.push("Agents available to this thread:");
     team.push(rosterBlock(p.roster));
@@ -180,12 +192,57 @@ export function buildSystemPromptText(p: SystemPromptInput): string {
     sections.push(
       [
         "# Tool names",
-        "You run inside a CLI agent. HipIDE host tools are exposed through the MCP server `hipide`, so they are named `mcp__hipide__<tool>` (e.g. `mcp__hipide__delegate_task`, `mcp__hipide__message_agent`, `mcp__hipide__update_task`, `mcp__hipide__read_link`). Use your built-in tools for files and shell.",
+        "You run inside a CLI agent. HipIDE host tools are exposed through the MCP server `hipide`, so they are named `mcp__hipide__<tool>` (e.g. `mcp__hipide__delegate_task`, `mcp__hipide__update_task`, `mcp__hipide__read_link`). Use your built-in tools for files and shell.",
       ].join("\n"),
     );
   }
 
   return sections.filter(Boolean).join("\n\n");
+}
+
+function groupChatSection(p: SystemPromptInput, T: (name: string) => string): string {
+  const members = p.roster
+    .filter((r) => r.inThread && r.agent.enabled)
+    .map((r) => {
+      const about = r.agent.description?.trim();
+      return `- ${r.agent.name}${r.isSelf ? " (you)" : ""}${r.busy ? ` – busy${r.activity ? `: ${r.activity}` : ""}` : ""}${about ? ` – ${clip(about, 200)}` : ""}`;
+    })
+    .join("\n");
+  const out = [
+    "# Group chat",
+    "Members, besides the user:",
+    members,
+    "",
+    "It works like a Messenger or Zalo group. Everybody is equal: there is no leader and nobody has a fixed role. The user and all members see every message. `[Name]: …` is what somebody wrote; don't put your own name in front of your messages.",
+    "",
+    "## Talking",
+    "- Write like a person in a group chat: one to three short sentences, in the user's language and tone. No headings, no status reports.",
+    "- Speak only for yourself. The others answer the user too, so when the user says hello just say hello back, and don't repeat what somebody already said.",
+    "- `@Name` notifies that member and makes them answer. Use it only when you need something from them: a question, a hand-over, a disagreement. Otherwise write the name without @. When somebody writes to you, answer them; when nothing is left to settle, stop.",
+  ];
+  if (p.task) {
+    out.push(
+      "",
+      "## You are working now",
+      `- Do your task with your tools. Stay inside it: other members are changing the same project at the same time, so don't touch the files their tasks cover (${T("list_tasks")}). Never wait for their files: work from the names agreed in the chat.`,
+      `- If you can't go on without an answer, set your task to blocked with ${T("update_task")}, and ask \`@Name\` or the user in your last message. ${T("report_to_user")} posts something to the group while you keep working.`,
+      "- Your last message goes to the group: say briefly what you did, which files, and how you checked it.",
+    );
+  } else {
+    out.push(
+      "",
+      "## When there is work",
+      "This turn is for talking: read a file if you must, and settle who does what. You can't change files or run commands here; that happens in the task you take, where you get all your tools. So never write out code or file contents here, and don't say that you lack permission.",
+      `- Look at what the job needs and at the board, then take the part you want with ${T("claim_task")} and tell the others what you are taking. Take one part, not everything, when others could do some of it; a small job needs only one member.`,
+      `- You may propose a split and hand a part to somebody with ${T("delegate_task")}. They are equals, so accept it if they would rather do something else.`,
+      "- Parts must touch different files. Work starts when everybody has finished talking, and then each member works from this chat and their task text. So when parts depend on each other, write the shared names in your message or the task description (ids, classes, function names, storage keys), and follow the names somebody else already gave. A part that describes or checks finished work (a README, tests) goes on the board with depends_on, so it starts when that work is done.",
+      "- Settle it and end your turn. Never wait for others or look again whether they are ready: you are called when somebody needs you. When all work is done one member is asked to check the result, so don't take or announce a separate review unless the user wants one.",
+      "- If others have already covered everything, don't invent work: say in a few words that you leave it to them, or offer to check the result afterwards.",
+      `- To stop, change or resume work that is on the board use ${T("update_task")} (cancelled) or ${T("claim_task")} with its task_id.`,
+      "- Never say that something is being done or finished unless it is on the board. If the user only chats or asks a question, just answer and take no task.",
+    );
+  }
+  return out.join("\n");
 }
 
 export function taskBrief(task: Task, deps: Task[], creatorName: string | null, cli: boolean): string {
@@ -238,8 +295,21 @@ export function batchSummaryText(tasks: Task[], nameOf: (id: string | null) => s
   return `${head}\n${body}\n\n${tail}`;
 }
 
+/** mine: tasks this agent is working on in parallel to the current chat turn */
+export function boardText(board: string, mine: Task[] = []): string {
+  const busy = mine.map((t) => `"${t.title}"`).join(", ");
+  return `[HipIDE]: Task board right now:\n${board}${
+    busy ? `\n\nYou are already working on ${busy}; that goes on by itself while you chat. Don't redo it here and don't hand it to anybody.` : ""
+  }`;
+}
+
+export function teamWrapUpText(tasks: Task[], nameOf: (id: string | null) => string): string {
+  const body = tasks.map((t) => `- [${t.status}] "${t.title}" (${nameOf(t.assigneeAgentId)}, id ${t.id}): ${clip(t.result?.trim() || "(no summary)", 1500)}`).join("\n");
+  return `[HipIDE]: All work on the board has stopped.\n${body}\n\nYou were picked to close this round. Read the changed files and check that the parts fit together and cover what the user asked. If something is missing, broken or blocked, take all the fixes yourself as one task (claim_task) and say so in a sentence. Otherwise tell the user in a few sentences what is ready and how to try it.`;
+}
+
 export function agentMessageTurnHint(fromName: string): string {
-  return `[HipIDE]: ${fromName} messaged you (see above). Act on it if needed; reply with message_agent only if they asked something.`;
+  return `[HipIDE]: ${fromName} wrote to you (see above). Answer them.`;
 }
 
 export const LIMIT_TEXT = {

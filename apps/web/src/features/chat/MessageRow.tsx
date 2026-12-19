@@ -7,7 +7,7 @@ import { useAccounts, useAgent } from "@/stores/data";
 import { useChatStore, useMessage } from "./store";
 import { Markdown, CopyButton } from "./Markdown";
 import { AttachmentPart, DiffPart, ImagePart, LinkPart, TaskRefPart, ThinkingPart, ToolCallPart } from "./parts";
-import { ROLE_LABEL, agentModel, fmtTime, fmtUsage, shortModel } from "./utils";
+import { agentModel, baseToolName, fmtTime, fmtUsage, shortModel } from "./utils";
 
 function plainText(m: Message): string {
   return m.parts
@@ -16,6 +16,10 @@ function plainText(m: Message): string {
     .join("\n\n")
     .trim();
 }
+
+/** board bookkeeping: the task chip and the message itself already say it */
+const QUIET_TOOLS = new Set(["claim_task", "delegate_task", "list_tasks", "list_agents", "update_task", "report_to_user"]);
+const isQuiet = (p: ContentPart) => p.type === "tool_call" && QUIET_TOOLS.has(baseToolName(p.tool));
 
 /** render parts, grouping consecutive attachments / task refs into one wrapping row */
 function Parts({ m, approvals, tone }: { m: Message; approvals: Map<string, ApprovalRequest>; tone: "agent" | "user" }) {
@@ -29,7 +33,13 @@ function Parts({ m, approvals, tone }: { m: Message; approvals: Map<string, Appr
     group = [];
     groupKind = null;
   };
+  const seenTasks = new Set<ID>();
   m.parts.forEach((p, i) => {
+    if (isQuiet(p)) return;
+    if (p.type === "task_ref") {
+      if (seenTasks.has(p.taskId)) return;
+      seenTasks.add(p.taskId);
+    }
     const gk = p.type === "attachment" ? "att" : p.type === "task_ref" ? "task" : null;
     if (gk !== groupKind) flush();
     switch (p.type) {
@@ -129,7 +139,7 @@ function AgentMessage({ m, grouped, approvals }: { m: Message; grouped: boolean;
   const model = agentModel(agent, accounts);
   const usage = fmtUsage(m.usage);
   const text = plainText(m);
-  const empty = m.parts.every((p) => (p.type === "text" || p.type === "thinking") && !p.text);
+  const empty = m.parts.every((p) => isQuiet(p) || ((p.type === "text" || p.type === "thinking") && !p.text));
   return (
     <div className={cn("group flex gap-3", grouped ? "pt-0.5 pb-1" : "pt-3 pb-1")}>
       <div className="w-7 shrink-0">{!grouped && <AgentAvatar avatar={agent?.avatar ?? "🤖"} color={agent?.color ?? "#555"} size={28} />}</div>
@@ -137,7 +147,6 @@ function AgentMessage({ m, grouped, approvals }: { m: Message; grouped: boolean;
         {!grouped && (
           <div className="mb-0.5 flex h-5 min-w-0 items-center gap-1.5 text-[12px]">
             <span className="font-semibold text-fg">{agent?.name ?? "Agent"}</span>
-            {agent && (ROLE_LABEL[agent.role] ?? agent.role) !== agent.name && <span className="text-[11px] text-muted">{ROLE_LABEL[agent.role] ?? agent.role}</span>}
             {model && (
               <span className="inline-flex items-center gap-1 rounded bg-elev px-1 font-mono text-[10px] text-muted">
                 <ModelIcon model={model} size={11} />
@@ -225,7 +234,8 @@ export const MessageRow = memo(function MessageRow({ threadId, id, prevId, appro
     const p = s.threads[threadId]?.byId[prevId];
     return !!p && p.role === "agent" && p.visibility === "public" && p.agentId === m.agentId && p.toAgentId === m.toAgentId && m.createdAt - p.createdAt < 180_000;
   });
-  if (!m) return null;
+  // notes from HipIDE to one agent are not part of the conversation
+  if (!m || (m.role === "system" && m.visibility === "internal")) return null;
   let body: ReactNode;
   if (m.visibility === "internal") body = <InternalMessage m={m} approvals={approvals} />;
   else if (m.role === "user") body = <UserMessage m={m} approvals={approvals} />;

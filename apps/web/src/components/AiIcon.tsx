@@ -55,6 +55,11 @@ export function ModelIcon({ model, size = 12, className }: { model: string; size
   return svg ? <Mark svg={svg} size={size} className={className} /> : null;
 }
 
+/** Avatar of a member that stands for an AI account: "ai:claude", "ai:gpt", "ai:<model id>". */
+export function AiMark({ hint, size }: { hint: string; size: number }) {
+  return <Mark svg={byName(hint) ?? openai} size={size} />;
+}
+
 /** Relays (openai-compat) are recognised by base URL, then by their default model. */
 export function ProviderLogo({ kind, baseUrl, model, size = 32 }: { kind: ProviderKind; baseUrl?: string | null; model?: string | null; size?: number }) {
   const svg = (kind === "openai-compat" && (byName(baseUrl) ?? byName(model))) || KIND_ICON[kind] || openai;

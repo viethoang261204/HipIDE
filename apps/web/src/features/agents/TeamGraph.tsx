@@ -12,7 +12,6 @@ const USER = "__user__";
 
 type AgentNodeData = {
   agent: AgentProfile | null;
-  lead: boolean;
   run?: AgentRun;
   taskCount: number;
 };
@@ -26,7 +25,7 @@ const SIDES = [
 ];
 
 const AgentNodeView = memo(function AgentNodeView({ data }: NodeProps<AgentNode>) {
-  const { agent, lead, run, taskCount } = data;
+  const { agent, run, taskCount } = data;
   const active = run && isActiveRun(run);
   const waiting = run?.status === "waiting-approval";
   const hidden = "!h-1 !w-1 !min-w-0 !border-0 !bg-transparent !opacity-0";
@@ -51,7 +50,6 @@ const AgentNodeView = memo(function AgentNodeView({ data }: NodeProps<AgentNode>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1 truncate text-[11px] font-semibold text-fg">
           <span className="truncate">{agent?.name ?? "You"}</span>
-          {lead && <span className="text-[9px] text-warn">★</span>}
         </div>
         <div className="truncate text-[9.5px] text-muted">
           {active ? run?.activity || (waiting ? "waiting approval" : "running…") : agent ? `${taskCount} task${taskCount === 1 ? "" : "s"}` : "user"}
@@ -103,7 +101,6 @@ export function TeamGraph({ threadId, height = 260, tasks: tasksProp }: { thread
   const { nodes, edges } = useMemo(() => {
     const agentMap = new Map(agents.map((a) => [a.id, a]));
     const ids = new Set<ID>(thread?.participantAgentIds ?? []);
-    if (thread?.leadAgentId) ids.add(thread.leadAgentId);
     for (const t of tasks) {
       if (t.assigneeAgentId) ids.add(t.assigneeAgentId);
       if (t.createdByAgentId) ids.add(t.createdByAgentId);
@@ -113,20 +110,18 @@ export function TeamGraph({ threadId, height = 260, tasks: tasksProp }: { thread
       ids.add(m.toAgentId!);
     }
     for (const r of runs) ids.add(r.agentId);
-    const leadId = thread?.leadAgentId && ids.has(thread.leadAgentId) ? thread.leadAgentId : null;
-    const others = [...ids].filter((id) => id !== leadId && agentMap.has(id));
+    const others = [...ids].filter((id) => agentMap.has(id));
     const userTasks = tasks.some((t) => !t.createdByAgentId && t.assigneeAgentId);
 
-    // layout: user + lead on top row, teammates on an arc below
+    // layout: user on top, members on an arc below
     const pos = new Map<string, { x: number; y: number }>();
     const W = Math.max(others.length, 2) * 160;
-    if (leadId) pos.set(leadId, { x: W / 2 - 66, y: 0 });
-    if (userTasks) pos.set(USER, { x: leadId ? W / 2 - 66 - 200 : W / 2 - 66, y: leadId ? 0 : -10 });
+    if (userTasks) pos.set(USER, { x: W / 2 - 66, y: -10 });
     others.forEach((id, i) => {
       const n = others.length;
       const x = n === 1 ? W / 2 - 66 : (i / (n - 1)) * (W - 132);
       const arc = n > 2 ? Math.sin((i / (n - 1)) * Math.PI) * 40 : 0;
-      pos.set(id, { x, y: (leadId || userTasks ? 140 : 0) + arc });
+      pos.set(id, { x, y: (userTasks ? 140 : 0) + arc });
     });
 
     const latestRun = (id: ID) => {
@@ -141,7 +136,6 @@ export function TeamGraph({ threadId, height = 260, tasks: tasksProp }: { thread
       draggable: true,
       data: {
         agent: id === USER ? null : agentMap.get(id) ?? null,
-        lead: id === leadId,
         run: id === USER ? undefined : latestRun(id),
         taskCount: tasks.filter((t) => t.assigneeAgentId === id && t.status !== "cancelled").length,
       },

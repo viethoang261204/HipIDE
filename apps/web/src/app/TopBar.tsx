@@ -114,7 +114,6 @@ function ThreadHeader({ thread }: { thread: Thread }) {
   const agents = useAgents();
   const approvals = useApprovals(thread.id);
   const participants = agents.filter((a) => thread.participantAgentIds.includes(a.id));
-  const lead = agents.find((a) => a.id === thread.leadAgentId);
   const usage = useChatStore((s) => {
     const td = s.threads[thread.id];
     if (!td) return "";
@@ -177,7 +176,7 @@ function ThreadHeader({ thread }: { thread: Thread }) {
         type="button"
         className="shrink-0"
         onClick={() => void updateThread(thread.id, { mode: thread.mode === "team" ? "solo" : "team" })}
-        title={thread.mode === "team" ? "Team: the lead plans and delegates. Click for solo" : "Solo: one agent answers. Click for team"}
+        title={thread.mode === "team" ? "Team: a group chat where everybody answers. Click for solo" : "Solo: one agent answers. Click for team"}
       >
         <Badge tone={thread.mode === "team" ? "accent" : "default"}>
           {thread.mode === "team" ? <Users size={11} /> : <User size={11} />}
@@ -185,7 +184,7 @@ function ThreadHeader({ thread }: { thread: Thread }) {
         </Badge>
       </button>
       {participants.length > 0 && (
-        <button type="button" onClick={() => useApp.getState().setRightPanel("agents")} className="hidden shrink-0 sm:block" title={participants.map((a) => a.name + (a.id === lead?.id ? " (lead)" : "")).join(", ")}>
+        <button type="button" onClick={() => useApp.getState().setRightPanel("agents")} className="hidden shrink-0 sm:block" title={participants.map((a) => a.name).join(", ")}>
           <AvatarStack agents={participants} size={20} max={5} />
         </button>
       )}

@@ -1,7 +1,7 @@
 import type { AgentRole, AgentRun, PermissionMode, ProviderAccount, RunStatus, ConnStatus } from "@hipide/shared";
 
 export const ROLES: Array<{ value: AgentRole; label: string; hint: string }> = [
-  { value: "orchestrator", label: "Orchestrator", hint: "Lead: plans, splits work, delegates and reviews" },
+  { value: "orchestrator", label: "Orchestrator", hint: "Plans, splits and reviews work" },
   { value: "planner", label: "Planner", hint: "Breaks problems down into steps / specs" },
   { value: "coder", label: "Coder", hint: "Implements features and fixes" },
   { value: "reviewer", label: "Reviewer", hint: "Reviews diffs, finds bugs" },
@@ -30,7 +30,7 @@ export const TOOL_GROUPS: Array<{ id: string; label: string; tools: string[] }> 
   {
     id: "team",
     label: "Team orchestration",
-    tools: ["delegate_task", "message_agent", "list_agents", "list_tasks", "update_task", "report_to_user"],
+    tools: ["claim_task", "delegate_task", "message_agent", "list_agents", "list_tasks", "update_task", "report_to_user"],
   },
 ];
 
@@ -52,6 +52,7 @@ export const TOOL_DESCRIPTIONS: Record<string, string> = {
   gdrive_search: "Search Google Drive",
   gdrive_read: "Read Drive / Docs / Sheets / Slides",
   github_read: "Read GitHub repos, issues, PRs",
+  claim_task: "Take a task in a group chat",
   delegate_task: "Create & assign tasks to teammates",
   message_agent: "Message another agent",
   list_agents: "See the team",

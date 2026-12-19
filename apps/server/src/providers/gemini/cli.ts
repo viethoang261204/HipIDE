@@ -485,6 +485,10 @@ async function runGeminiCli(ctx: AppContext, input: RunInput, onEvent: (e: Provi
     else {
     if (resultStatus === "error" || code !== 0) {
       let msg = resultError || lastError || tail || `Gemini CLI exited with code ${code}`;
+      if (/no longer supported for Gemini Code Assist/i.test(msg + stderrTail)) {
+        emit({ type: "error", message: "Google không còn cho tài khoản cá nhân dùng Gemini CLI. Hãy thêm Gemini bằng API key (lấy ở aistudio.google.com) trong Settings → Accounts." });
+        return finish("error");
+      }
       if (code === 41 || /authenticat|login|oauth|credential/i.test(msg)) msg = `Gemini CLI chưa đăng nhập hoặc phiên Google đã hết hạn – hãy đăng nhập lại tài khoản này.\n${msg}`;
       if (/Maximum session turns|turn limit/i.test(msg) || code === 53) {
         emit({ type: "error", message: msg });

@@ -81,8 +81,8 @@ export function TaskBoard({ threadId, compact }: { threadId: ID | null; compact?
   const empty = (
     <Empty icon={<ListTodo className="h-7 w-7" />} title="No tasks yet">
       {thread?.mode === "team"
-        ? "When you send a message in this team chat, the lead agent plans the work and creates tasks here, then assigns them to teammates who run in parallel."
-        : "Switch this chat to Team mode and send a message: the lead agent will break the work into tasks and delegate them. You can also add tasks yourself."}
+        ? "When you give the group something to do, the members put the parts they take here. You can also add tasks yourself."
+        : "Switch this chat to Team and give the group something to do: they share it out here. You can also add tasks yourself."}
     </Empty>
   );
 

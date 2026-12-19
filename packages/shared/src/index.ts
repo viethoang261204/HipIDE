@@ -95,7 +95,7 @@ export type PermissionMode = "read-only" | "ask" | "auto-edit" | "full-auto";
 export interface AgentProfile {
   id: ID;
   name: string;
-  /** emoji or 1-2 letters */
+  /** emoji, 1-2 letters, or "ai:<vendor or model>" for that vendor's logo */
   avatar: string;
   /** hex colour for the avatar chip */
   color: string;
@@ -128,7 +128,7 @@ export interface Thread {
   id: ID;
   projectId: ID;
   title: string;
-  /** solo = one agent answers; team = lead agent orchestrates participants */
+  /** solo = one agent answers; team = group chat, every participant answers and they share out work themselves */
   mode: ThreadMode;
   participantAgentIds: ID[];
   leadAgentId: ID | null;

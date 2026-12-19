@@ -13,7 +13,7 @@ import { AgentAvatar, Button, Spinner, cn, toast } from "@/components/ui";
 import { createThread, updateThread } from "@/lib/actions";
 import { useChatPrefs } from "./store";
 import { Favicon } from "./parts";
-import { ROLE_LABEL, detectUrls, fmtBytes, hostOf, isGoogleUrl } from "./utils";
+import { detectUrls, fmtBytes, hostOf, isGoogleUrl } from "./utils";
 
 export interface ComposerHandle {
   focus(): void;
@@ -72,7 +72,7 @@ export function Composer({
   const projectId = thread.projectId;
   const draft = useChatPrefs((s) => s.drafts[threadId] ?? "");
   const setDraft = useChatPrefs((s) => s.setDraft);
-  const target = useChatPrefs((s) => s.target[threadId] ?? "lead");
+  const target = useChatPrefs((s) => s.target[threadId] ?? "all");
   const setTarget = useChatPrefs((s) => s.setTarget);
   const clearView = useChatPrefs((s) => s.clearView);
   const agents = useAgents();
@@ -190,9 +190,8 @@ export function Composer({
     () => thread.participantAgentIds.map((id) => agents.find((a) => a.id === id)).filter((a): a is AgentProfile => !!a),
     [thread.participantAgentIds, agents],
   );
-  const lead = agents.find((a) => a.id === thread.leadAgentId) ?? participants[0];
   const isTeam = thread.mode === "team";
-  const effectiveTarget = target === "lead" || target === "all" || participants.some((p) => p.id === target) ? target : "lead";
+  const effectiveTarget = participants.some((p) => p.id === target) ? target : "all";
 
   // ── commands ──
   const commands = useMemo(
@@ -200,7 +199,7 @@ export function Composer({
       { name: "clear", hint: "Ẩn tin nhắn cũ khỏi màn hình (không xoá)", icon: Eraser, run: () => clearView(threadId, Date.now()) },
       { name: "stop", hint: "Dừng tất cả agent đang chạy", icon: CircleStop, run: () => onStop?.() },
       { name: "new", hint: "Tạo cuộc trò chuyện mới", icon: MessageSquarePlus, run: () => void createThread({ projectId, mode: thread.mode }) },
-      { name: "team", hint: "Chuyển sang chế độ team (lead điều phối)", icon: Users, run: () => void updateThread(threadId, { mode: "team" }) },
+      { name: "team", hint: "Chuyển sang chat nhóm, cả nhóm cùng trả lời", icon: Users, run: () => void updateThread(threadId, { mode: "team" }) },
       { name: "solo", hint: "Chuyển sang chế độ một agent", icon: User, run: () => void updateThread(threadId, { mode: "solo" }) },
       { name: "tasks", hint: "Mở bảng task", icon: ListTodo, run: () => setRightPanel("tasks") },
       { name: "agents", hint: "Mở bảng agent", icon: Users, run: () => setRightPanel("agents") },
@@ -299,10 +298,7 @@ export function Composer({
     }
     const mentionIds = new Set<ID>();
     for (const [id, name] of Object.entries(mentioned)) if (body.includes(`@${name}`)) mentionIds.add(id);
-    if (isTeam) {
-      if (effectiveTarget === "all") participants.forEach((p) => mentionIds.add(p.id));
-      else if (effectiveTarget !== "lead") mentionIds.add(effectiveTarget);
-    }
+    if (isTeam && effectiveTarget !== "all") mentionIds.add(effectiveTarget);
     const doneChips = chips.filter((c) => c.status === "done" && c.attachment);
     const prevChips = chips;
     setSending(true);
@@ -456,8 +452,7 @@ export function Composer({
                         <>
                           <AgentAvatar avatar={s.agent.avatar} color={s.agent.color} size={18} />
                           <span className="font-medium text-fg">{s.agent.name}</span>
-                          <span className="text-[11px] text-faint">{ROLE_LABEL[s.agent.role] ?? s.agent.role}</span>
-                          {!s.participant && <span className="ml-auto text-[10.5px] text-faint">ngoài thread</span>}
+                          {!s.participant && <span className="ml-auto text-[10.5px] text-faint">ngoài nhóm</span>}
                         </>
                       )}
                       {s.kind === "file" && (
@@ -557,7 +552,7 @@ export function Composer({
             onCompositionEnd={() => (composing.current = false)}
             placeholder={
               isTeam
-                ? `Giao việc cho team${lead ? ` (lead: ${lead.name})` : ""}… @ để gọi agent/file, / cho lệnh`
+                ? "Nhắn cho cả nhóm… @ để gọi riêng một người, / cho lệnh"
                 : `Nhắn cho ${participants[0]?.name ?? "agent"}… @ để nhắc file, / cho lệnh`
             }
             className="block w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-[13.5px] leading-relaxed text-fg outline-none placeholder:text-faint"
@@ -608,8 +603,7 @@ export function Composer({
                   onChange={(e) => setTarget(threadId, e.target.value)}
                   className="h-6 max-w-[160px] rounded-md border border-line bg-elev px-1.5 text-[11.5px] text-fg outline-none focus:border-accent"
                 >
-                  <option value="lead">Lead{lead ? ` · ${lead.name}` : ""}</option>
-                  <option value="all">Cả team ({participants.length})</option>
+                  <option value="all">Cả nhóm ({participants.length})</option>
                   {participants.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}

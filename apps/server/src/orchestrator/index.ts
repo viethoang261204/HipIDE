@@ -149,7 +149,7 @@ export function createOrchestrator(ctx: AppContext): Orchestrator {
         agentId: null,
         toAgentId: null,
         visibility: "public",
-        parts: [{ type: "text", text: "⚠️ Chưa có agent nào trong đoạn chat này. Hãy tạo agent trong Settings → Agents. (No agent available.)" }],
+        parts: [{ type: "text", text: "⚠️ Chưa có ai để trả lời. Thêm tài khoản AI trong Settings → Accounts, mỗi tài khoản là một thành viên. (No AI account yet.)" }],
         streaming: false,
         runId: null,
         replyToId: message.id,
@@ -248,6 +248,12 @@ export function createOrchestrator(ctx: AppContext): Orchestrator {
     } else {
       engine.cancelThread(threadId);
       approvals.denyThread(threadId);
+      // work the members had lined up must not start by itself after the next message
+      for (const t of ctx.repos.tasks.listByThread(threadId)) {
+        if (t.status !== "todo" || !t.createdByAgentId) continue;
+        const cancelled = ctx.repos.tasks.update(t.id, { status: "cancelled" });
+        emitSafe(() => ctx.bus.emit("task.updated", cancelled));
+      }
     }
     engine.refreshThreadStatus(threadId);
   }

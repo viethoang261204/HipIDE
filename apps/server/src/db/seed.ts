@@ -1,13 +1,10 @@
 /**
- * First-run seeding (default agent team, Playground project) + crash recovery on every start.
+ * First-run seeding (Playground project; agents come from members.ts) + crash recovery on every start.
  * Idempotent: safe to call on every boot.
  */
 import fs from "node:fs";
 import path from "node:path";
 import type { AppContext } from "../core/context.ts";
-import { DEFAULT_TEAM } from "./templates.ts";
-
-const SEED_KEY = "seed.defaultTeam.v1";
 
 export function seedDefaults(ctx: AppContext): void {
   const { repos, db } = ctx;
@@ -25,21 +22,6 @@ export function seedDefaults(ctx: AppContext): void {
     ctx.log.error("[db] startup recovery failed", err);
   }
 
-  // ── 2. default agent team (once) ──
-  if (!repos.kv.get<boolean>(SEED_KEY)) {
-    const existing = repos.agents.list();
-    if (existing.length === 0) {
-      const created = DEFAULT_TEAM.map((tpl) =>
-        repos.agents.create({ ...tpl, tools: [...tpl.tools], accountId: null, model: null }),
-      );
-      const lead = created.find((a) => a.role === "orchestrator") ?? created[0] ?? null;
-      const coder = created.find((a) => a.role === "coder") ?? created[0] ?? null;
-      repos.settings.update({ defaultLeadAgentId: lead?.id ?? null, defaultAgentId: coder?.id ?? null });
-      ctx.log.info(`[db] seeded default agent team (${created.length} agents)`);
-    }
-    repos.kv.set(SEED_KEY, true);
-  }
-
   // keep default agent pointers valid (e.g. after manual deletion)
   {
     const s = repos.settings.get();
@@ -55,7 +37,7 @@ export function seedDefaults(ctx: AppContext): void {
     if (Object.keys(patch).length) repos.settings.update(patch);
   }
 
-  // ── 3. Playground project when there is none ──
+  // ── 2. Playground project when there is none ──
   if (repos.projects.list().length === 0) {
     const root = path.resolve(ctx.config.dataDir, "workspaces", "playground");
     try {

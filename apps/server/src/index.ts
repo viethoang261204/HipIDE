@@ -4,7 +4,7 @@
  */
 import type { AppContext } from "./core/context.ts";
 import { loadConfig, createCore, startServer } from "./core/bootstrap.ts";
-import { createRepos, registerDbRpc, seedDefaults } from "./db/index.ts";
+import { createRepos, registerDbRpc, seedDefaults, syncMembers } from "./db/index.ts";
 import { createProviderRegistry, registerProviderRpc } from "./providers/index.ts";
 import { createToolRegistry, registerBuiltinTools } from "./tools/index.ts";
 import { createMcpBridge, registerWebTools } from "./tools/mcp-bridge.ts";
@@ -19,6 +19,7 @@ async function main() {
 
   ctx.repos = createRepos(ctx.db);
   seedDefaults(ctx);
+  syncMembers(ctx);
 
   ctx.tools = createToolRegistry(ctx);
   ctx.workspace = createWorkspaceService(ctx);

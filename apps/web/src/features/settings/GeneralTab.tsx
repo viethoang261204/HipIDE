@@ -123,17 +123,6 @@ export function GeneralTab() {
               ))}
             </Select>
           </Row>
-          <Row label="Default team lead" hint="Agent điều phối trong thread team mới">
-            <Select value={settings.defaultLeadAgentId ?? ""} onChange={(e) => update({ defaultLeadAgentId: e.target.value || null })} className="w-56">
-              <option value="">(tự động)</option>
-              {enabled.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                  {a.role === "orchestrator" ? " (orchestrator)" : ""}
-                </option>
-              ))}
-            </Select>
-          </Row>
         </Card>
       </Section>
 

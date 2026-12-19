@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Check, Crown, MessageSquare, Plus, Users } from "lucide-react";
+import { Check, MessageSquare, Plus, Users } from "lucide-react";
 import type { ID, ThreadMode } from "@hipide/shared";
 import { AgentAvatar, Button, Input, Label, Modal, cn } from "@/components/ui";
 import { useAgents } from "@/stores/data";
 import { useApp } from "@/stores/app";
-import { createThread, defaultLeadAgent, defaultSoloAgent } from "@/lib/actions";
+import { createThread, defaultSoloAgent } from "@/lib/actions";
 import { useShell } from "./shellStore";
 
 export function NewThreadDialog() {
@@ -16,7 +16,6 @@ export function NewThreadDialog() {
   const [title, setTitle] = useState("");
   const [mode, setMode] = useState<ThreadMode>("solo");
   const [selected, setSelected] = useState<ID[]>([]);
-  const [lead, setLead] = useState<ID | null>(null);
   const [busy, setBusy] = useState(false);
 
   // reset each time the dialog opens
@@ -27,10 +26,8 @@ export function NewThreadDialog() {
     if (initialMode === "solo") {
       const a = defaultSoloAgent();
       setSelected(a ? [a.id] : []);
-      setLead(a?.id ?? null);
     } else {
       setSelected(enabled.map((a) => a.id));
-      setLead(defaultLeadAgent(enabled)?.id ?? null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialMode]);
@@ -38,32 +35,26 @@ export function NewThreadDialog() {
   const switchMode = (m: ThreadMode) => {
     setMode(m);
     if (m === "solo") {
-      const keep = selected.find((id) => id !== lead) ?? selected[0] ?? defaultSoloAgent()?.id;
+      const keep = selected[0] ?? defaultSoloAgent()?.id;
       setSelected(keep ? [keep] : []);
-      setLead(keep ?? null);
     } else {
       const all = selected.length > 1 ? selected : enabled.map((a) => a.id);
       setSelected(all);
-      const cands = enabled.filter((a) => all.includes(a.id));
-      setLead(defaultLeadAgent(cands)?.id ?? all[0] ?? null);
     }
   };
 
   const toggle = (id: ID) => {
     if (mode === "solo") {
       setSelected([id]);
-      setLead(id);
       return;
     }
     setSelected((cur) => {
       const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
-      if (lead && !next.includes(lead)) setLead(next[0] ?? null);
-      if (!lead && next[0]) setLead(next[0]);
       return next;
     });
   };
 
-  const canCreate = selected.length > 0 && (mode === "solo" || !!lead) && !busy;
+  const canCreate = selected.length > 0 && !busy;
 
   const submit = async () => {
     if (!canCreate) return;
@@ -72,7 +63,6 @@ export function NewThreadDialog() {
       title,
       mode,
       participantAgentIds: selected,
-      leadAgentId: mode === "team" ? lead : selected[0] ?? null,
     });
     setBusy(false);
     if (t) close();
@@ -107,7 +97,7 @@ export function NewThreadDialog() {
         }}
       >
         <div>
-          <Label hint="Optional – the lead agent can rename it later">Title</Label>
+          <Label hint="Optional">Title</Label>
           <Input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Refactor auth flow" />
         </div>
 
@@ -124,12 +114,12 @@ export function NewThreadDialog() {
             onClick={() => switchMode("team")}
             icon={<Users size={16} />}
             title="Team"
-            desc="A lead plans and delegates tasks to teammates working in parallel."
+            desc="A group chat: everybody answers, and they share out the work among themselves."
           />
         </div>
 
         <div>
-          <Label hint={mode === "solo" ? "Pick the agent you want to talk to" : "Pick teammates, then choose who leads (crown)"}>
+          <Label hint={mode === "solo" ? "Pick the agent you want to talk to" : "Pick who is in the group"}>
             {mode === "solo" ? "Agent" : `Team · ${selected.length} selected`}
           </Label>
           {enabled.length === 0 ? (
@@ -150,7 +140,6 @@ export function NewThreadDialog() {
             <div className="grid max-h-[300px] grid-cols-2 gap-1.5 overflow-auto pr-1">
               {enabled.map((a) => {
                 const on = selected.includes(a.id);
-                const isLead = mode === "team" && lead === a.id;
                 return (
                   <div
                     key={a.id}
@@ -167,26 +156,9 @@ export function NewThreadDialog() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1 truncate text-[13px] font-medium">
                         {a.name}
-                        {isLead && <Crown size={12} className="text-warn" />}
                       </div>
-                      <div className="truncate text-[11px] capitalize text-muted">{a.role}</div>
+                      {a.description && <div className="truncate text-[11px] text-muted">{a.description}</div>}
                     </div>
-                    {mode === "team" && on && (
-                      <button
-                        type="button"
-                        title="Make lead"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setLead(a.id);
-                        }}
-                        className={cn(
-                          "rounded p-1 transition-colors",
-                          isLead ? "text-warn" : "text-faint opacity-0 hover:text-warn group-hover:opacity-100",
-                        )}
-                      >
-                        <Crown size={13} />
-                      </button>
-                    )}
                     <span
                       className={cn(
                         "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",

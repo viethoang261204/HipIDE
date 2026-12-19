@@ -261,7 +261,7 @@ export function useTask(threadId: ID, id: ID): Task | undefined {
 interface PrefsState {
   drafts: Record<ID, string>;
   clearedAt: Record<ID, Millis>;
-  /** team threads: who answers – "lead" | "all" | agentId */
+  /** team threads: who answers – "all" | agentId */
   target: Record<ID, string>;
   setDraft(threadId: ID, text: string): void;
   clearView(threadId: ID, at: Millis | null): void;

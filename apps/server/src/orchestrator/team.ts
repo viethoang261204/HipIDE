@@ -1,6 +1,12 @@
 /**
  * Team coordinator: routing of user messages, system prompts, per-agent history,
  * task delegation / hand-off and agent↔agent messaging with loop protection.
+ *
+ * A team thread is a group chat of equals: every member answers the user, members wake each other by
+ * writing @Name, and work is claimed or handed over on a shared task board. Claims are optimistic: if the
+ * board changed since the member last saw it, the claim is returned with the new board instead of applied,
+ * so members answering at the same moment don't take the same job. Work starts once nobody is talking
+ * any more, so every member works from the complete agreement.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -15,10 +21,13 @@ import {
   agentMessageTurnHint,
   batchSummaryText,
   buildSystemPromptText,
+  boardText,
   clip,
   delegationMessageText,
+  isStockPersona,
   taskCompletedText,
   taskTurnText,
+  teamWrapUpText,
   type RosterEntry,
 } from "./prompts.ts";
 import { registerTeamTools } from "./team-tools.ts";
@@ -41,8 +50,11 @@ export interface TeamInternal extends TeamCoordinator {
   threadOrThrow(threadId: ID): Thread;
   /** resolve "name" / id / @name; returns error text listing valid names on failure */
   resolveAgent(thread: Thread, ref: string): AgentProfile | { error: string };
-  leadOf(thread: Thread): ID | null;
   delegate(input: DelegateInput, viaRunId: ID | null): Promise<{ task: Task; note: string }>;
+  /** take a new or an open task yourself; `task: null` = not taken, see the note */
+  claim(input: ClaimInput, runId: ID): { task: Task | null; note: string };
+  /** the board changed since this run last saw it → text to show the agent, else null */
+  staleBoard(threadId: ID, agentId: ID, runId: ID): string | null;
   sendAgentMessage(input: AgentMessageInput, viaRunId: ID | null): Promise<{ message: Message; note: string }>;
   updateTaskFromAgent(input: { threadId: ID; agentId: ID; runId: ID | null; taskId: ID; status: TaskStatus; result?: string }): Task;
   describeAgents(thread: Thread, selfId: ID): string;
@@ -60,6 +72,16 @@ export interface DelegateInput {
   parentTaskId?: ID | null;
 }
 
+export interface ClaimInput {
+  threadId: ID;
+  agentId: ID;
+  /** existing open task; otherwise title + description create one */
+  taskId?: ID | null;
+  title?: string;
+  description?: string;
+  dependsOn?: ID[];
+}
+
 export interface AgentMessageInput {
   threadId: ID;
   fromAgentId: ID;
@@ -74,6 +96,10 @@ export interface AgentMessageInput {
 interface ThreadBudget {
   runs: number;
   limitNotified: boolean;
+  /** when the current user message arrived */
+  since: number;
+  wrapUps: number;
+  wrappedAt: number;
 }
 
 export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamCoordinator {
@@ -83,6 +109,15 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
   const unreported = new Map<string, Set<ID>>();
   /** tasks whose completion was already processed */
   const handled = new Set<ID>();
+  /** task board revision per thread, and the revision each (thread, agent, task) conversation last saw */
+  const boardRev = new Map<ID, number>();
+  const boardSeen = new Map<string, number>();
+  /** when a conversation last got a stale board back; its other calls of that same step are stale too */
+  const boardBounced = new Map<string, number>();
+  /** runs whose onRunFinished is being processed (the engine still lists them as active) */
+  const closing = new Set<ID>();
+  /** (thread, agent) → mention that arrived while the agent was working; answered when the task is over */
+  const waitingMentions = new Map<string, { req: RunRequest; depth: number }>();
   const scheduleTimers = new Map<ID, ReturnType<typeof setTimeout>>();
 
   const settings = () => {
@@ -93,7 +128,9 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
     }
   };
   const maxHops = () => num(settings()?.["teamMaxHops"], 12);
-  const maxRuns = () => num(settings()?.["teamMaxRunsPerMessage"], 60);
+  const maxRuns = () => num(settings()?.["teamMaxRunsPerMessage"], 40);
+  /** how many times members may answer each other after one user message (work hand-overs use maxHops) */
+  const maxTalkHops = () => num(settings()?.["teamMaxTalkHops"], 6);
 
   // ───────────── helpers ─────────────
   const allAgents = (): AgentProfile[] => {
@@ -112,16 +149,31 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
     return t;
   }
 
-  function leadOf(thread: Thread): ID | null {
-    const s = settings();
-    const enabled = (id: ID | null | undefined) => !!id && !!agentById(id)?.enabled;
-    if (enabled(thread.leadAgentId)) return thread.leadAgentId;
-    if (s?.defaultLeadAgentId && enabled(s.defaultLeadAgentId)) return s.defaultLeadAgentId;
-    return thread.participantAgentIds.find((id) => enabled(id)) ?? thread.participantAgentIds[0] ?? null;
+  const boardKey = (threadId: ID, agentId: ID, taskId: ID | null | undefined) => `${threadId}:${agentId}:${taskId ?? ""}`;
+  const markBoardSeen = (threadId: ID, agentId: ID, taskId: ID | null | undefined) => boardSeen.set(boardKey(threadId, agentId, taskId), boardRev.get(threadId) ?? 0);
+  const taskOfRun = (runId: ID | null) => (runId ? safe(() => ctx.repos.runs.get(runId))?.taskId ?? null : null);
+
+  /** a member put work on the board: everybody else's view is now outdated, their own is not */
+  function boardChanged(threadId: ID, agentId: ID, runId: ID | null) {
+    boardRev.set(threadId, (boardRev.get(threadId) ?? 0) + 1);
+    markBoardSeen(threadId, agentId, taskOfRun(runId));
   }
 
-  function isLead(thread: Thread, agentId: ID): boolean {
-    return thread.mode === "team" && leadOf(thread) === agentId;
+  function staleBoard(threadId: ID, agentId: ID, runId: ID): string | null {
+    const taskId = taskOfRun(runId);
+    const k = boardKey(threadId, agentId, taskId);
+    const rev = boardRev.get(threadId) ?? 0;
+    const sameStep = Date.now() - (boardBounced.get(k) ?? 0) < 400;
+    if (!sameStep) {
+      if ((boardSeen.get(k) ?? rev) === rev) return null;
+      boardBounced.set(k, Date.now());
+    }
+    markBoardSeen(threadId, agentId, taskId);
+    return (
+      "NOT done: teammates put work on the board while you were writing. The board now:\n" +
+      describeTasks(threadOrThrow(threadId)) +
+      "\n\nIf your part is already covered, don't take it again: pick something nobody has, or leave it to them and say so. If it is still free, call the tool again."
+    );
   }
 
   function isCliAgent(agent: AgentProfile): boolean {
@@ -145,7 +197,7 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
 
   function budget(threadId: ID): ThreadBudget {
     let b = budgets.get(threadId);
-    if (!b) budgets.set(threadId, (b = { runs: 0, limitNotified: false }));
+    if (!b) budgets.set(threadId, (b = { runs: 0, limitNotified: false, since: 0, wrapUps: 0, wrappedAt: 0 }));
     return b;
   }
 
@@ -299,8 +351,10 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
       order: existing.reduce((m, t) => Math.max(m, t.order ?? 0), 0) + 1,
     });
     ctx.bus.emit("task.updated", task0);
+    if (input.fromAgentId) boardChanged(thread.id, input.fromAgentId, viaRunId);
 
-    if (input.fromAgentId) {
+    // in a group chat the sender says it in their own message
+    if (input.fromAgentId && thread.mode !== "team") {
       postAgent(
         thread.id,
         input.fromAgentId,
@@ -320,6 +374,9 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
     if (badDep) {
       updateTask(task0.id, { status: "blocked", result: `Dependency "${badDep.title}" ${badDep.status}.` });
       note = `Task created but BLOCKED: dependency "${badDep.title}" is ${badDep.status}.`;
+    } else if (thread.mode === "team" && viaRunId) {
+      // started by onRunFinished once the conversation is over
+      note = `${to.name} starts when everybody has finished talking${deps.length ? " and its dependencies are done" : ""}.`;
     } else {
       const started = tryStart(task0.id, depthOf(viaRunId) + 1);
       const waitingDeps = depsTasks.filter((t) => t.status !== "done");
@@ -332,10 +389,57 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
     return { task: ctx.repos.tasks.get(task0.id) ?? task0, note };
   }
 
+  function claim(input: ClaimInput, runId: ID): { task: Task | null; note: string } {
+    const thread = threadOrThrow(input.threadId);
+    const later = "Work on it starts by itself once everybody has finished talking.";
+    if (input.taskId) {
+      const task = ctx.repos.tasks.get(input.taskId);
+      if (!task || task.threadId !== thread.id) throw new RpcError("not_found", `Unknown task_id ${input.taskId}.\n${describeTasks(thread)}`);
+      const free = task.status === "todo" ? !task.assigneeAgentId || task.assigneeAgentId === input.agentId : task.status !== "in_progress" && task.status !== "done";
+      if (!free) return { task: null, note: `"${task.title}" is ${task.status} and belongs to ${nameOf(task.assigneeAgentId)}. Leave it to them.` };
+      handled.delete(task.id);
+      const extra = input.description?.trim();
+      const taken = updateTask(task.id, {
+        assigneeAgentId: input.agentId,
+        status: "todo",
+        ...(extra && extra !== task.description ? { description: `${task.description}\n\nUpdate: ${extra}`.trim() } : {}),
+      });
+      boardChanged(thread.id, input.agentId, runId);
+      return { task: taken, note: later };
+    }
+    const title = String(input.title ?? "").trim();
+    if (!title) throw new RpcError("invalid", "title is required");
+    const stale = staleBoard(thread.id, input.agentId, runId);
+    if (stale) return { task: null, note: stale };
+    const existing = ctx.repos.tasks.listByThread(thread.id);
+    const dependsOn = input.dependsOn ?? [];
+    const unknown = dependsOn.find((d) => !existing.some((t) => t.id === d));
+    if (unknown) throw new RpcError("invalid", `Unknown task id in depends_on: ${unknown}.\n${describeTasks(thread)}`);
+    const task = ctx.repos.tasks.create({
+      threadId: thread.id,
+      parentTaskId: null,
+      title,
+      description: String(input.description ?? "").trim(),
+      assigneeAgentId: input.agentId,
+      createdByAgentId: input.agentId,
+      status: "todo",
+      dependsOn,
+      order: existing.reduce((m, t) => Math.max(m, t.order ?? 0), 0) + 1,
+    });
+    ctx.bus.emit("task.updated", task);
+    boardChanged(thread.id, input.agentId, runId);
+    return { task, note: dependsOn.length ? "It starts by itself when its dependencies are done." : later };
+  }
+
+  function stillTalking(threadId: ID): boolean {
+    return safe(() => ctx.repos.threads.get(threadId))?.mode === "team" && activeRuns(threadId).some((r) => !r.taskId && !closing.has(r.id));
+  }
+
   /** start a todo task if its deps are done and its assignee has no other task in progress */
   function tryStart(taskId: ID, depth: number): boolean {
     const task = ctx.repos.tasks.get(taskId);
     if (!task || task.status !== "todo" || !task.assigneeAgentId) return false;
+    if (stillTalking(task.threadId)) return false; // onRunFinished tries again
     const all = ctx.repos.tasks.listByThread(task.threadId);
     const byId = new Map(all.map((t) => [t.id, t]));
     if (!task.dependsOn.every((d) => byId.get(d)?.status === "done" || !byId.has(d))) return false;
@@ -408,6 +512,11 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
     if (handled.has(task.id)) return;
     handled.add(task.id);
     const creator = task.createdByAgentId;
+    if (safe(() => ctx.repos.threads.get(task.threadId))?.mode === "team") {
+      // the result is already in the chat (the task run's own message)
+      scheduleReady(task.threadId, depth);
+      return;
+    }
     if (creator && task.assigneeAgentId && task.assigneeAgentId !== creator && task.status !== "cancelled") {
       postAgent(
         task.threadId,
@@ -451,6 +560,69 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
       { threadId: task.threadId, agentId: creator, taskId: null, trigger: { kind: "agent_message", messageId: msg.id, fromAgentId: task.assigneeAgentId } },
       depth,
     );
+  }
+
+  /** every task of this round is settled and several members took part: one of them checks it fits together */
+  function wrapUpWhenDone(threadId: ID, depth: number) {
+    const b = budget(threadId);
+    if (b.wrapUps >= 2 || activeRuns(threadId).some((r) => !closing.has(r.id))) return;
+    const round = ctx.repos.tasks
+      .listByThread(threadId)
+      .filter((t) => t.updatedAt >= b.since && t.status !== "cancelled")
+      .sort((x, y) => x.order - y.order);
+    if (!round.some((t) => t.updatedAt > b.wrappedAt) || round.some((t) => !SETTLED.includes(t.status))) return;
+    const open = round.filter((t) => t.status === "failed" || t.status === "blocked");
+    const workers = [...new Set(round.map((t) => t.assigneeAgentId).filter((id): id is ID => !!id))];
+    if (workers.length < 2 && !open.length) return;
+    // the fix-up after the first check was done by one member and already reported
+    if (b.wrapUps && !open.length) return;
+    const stuck = new Set(open.map((t) => t.assigneeAgentId));
+    const members = membersOf(threadOrThrow(threadId));
+    const pick = workers.find((id) => members.includes(id) && !stuck.has(id)) ?? members.find((id) => !stuck.has(id)) ?? members[0];
+    if (!pick) return;
+    b.wrapUps++;
+    b.wrappedAt = Date.now();
+    const msg = postSystem(threadId, teamWrapUpText(round, nameOf), pick, "internal");
+    autoEnqueue({ threadId, agentId: pick, taskId: null, trigger: { kind: "agent_message", messageId: msg.id } }, depth);
+  }
+
+  /** enabled members of a group chat; everybody when its members were all switched off or removed */
+  function membersOf(thread: Thread): ID[] {
+    const enabled = allAgents().filter((a) => a.enabled);
+    const inside = thread.participantAgentIds.filter((id) => enabled.some((a) => a.id === id));
+    return inside.length ? inside : enabled.map((a) => a.id);
+  }
+
+  function mentionedIn(text: string, pool: AgentProfile[]): ID[] {
+    if (!text.includes("@")) return [];
+    let rest = text;
+    const ids: ID[] = [];
+    // longest name first, so "@Claude 2" is not read as "@Claude"
+    for (const a of [...pool].sort((x, y) => y.name.length - x.name.length)) {
+      const re = new RegExp(`(^|[^\\p{L}\\p{N}_])@${escapeRe(a.name)}(?![\\p{L}\\p{N}_])`, "giu");
+      const next = rest.replace(re, "$1");
+      if (next !== rest) ids.push(a.id);
+      rest = next;
+    }
+    return ids;
+  }
+
+  /** "@Name …" written by a member wakes that member, like a notification in a group chat */
+  function wakeMentioned(threadId: ID, fromAgentId: ID, text: string, messageId: ID | null, runId: ID | null) {
+    const thread = safe(() => ctx.repos.threads.get(threadId));
+    const depth = depthOf(runId) + 1;
+    if (!thread || thread.mode !== "team" || depth > maxTalkHops()) return;
+    const startedAt = (runId && safe(() => ctx.repos.runs.get(runId))?.startedAt) || 0;
+    const tasks = ctx.repos.tasks.listByThread(threadId);
+    const members = membersOf(thread).filter((id) => id !== fromAgentId);
+    for (const id of mentionedIn(text, allAgents().filter((a) => members.includes(a.id)))) {
+      // handed a task in the same breath: the task itself wakes them
+      if (tasks.some((t) => t.createdByAgentId === fromAgentId && t.assigneeAgentId === id && t.createdAt >= startedAt)) continue;
+      const req: RunRequest = { threadId, agentId: id, taskId: null, trigger: { kind: "agent_message", messageId, fromAgentId } };
+      // only the user may interrupt somebody who is working
+      if (activeRuns(threadId).some((r) => r.agentId === id && r.taskId)) waitingMentions.set(`${threadId}:${id}`, { req, depth });
+      else autoEnqueue(req, depth);
+    }
   }
 
   // ───────────── messaging ─────────────
@@ -498,16 +670,22 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
       );
     }
     const thread = threadOrThrow(input.threadId);
+    if (thread.mode === "team" && task.assigneeAgentId === input.agentId && task.status === "todo" && !taskOfRun(input.runId) && input.status !== "cancelled") {
+      throw new RpcError("invalid", `"${task.title}" has not started yet. It starts by itself after this conversation, and then you have all your tools. Just end your turn (or cancel it if you don't want it).`);
+    }
     const allowed =
-      task.assigneeAgentId === input.agentId || task.createdByAgentId === input.agentId || leadOf(thread) === input.agentId || !task.assigneeAgentId;
+      thread.mode === "team" || task.assigneeAgentId === input.agentId || task.createdByAgentId === input.agentId || !task.assigneeAgentId;
     if (!allowed) {
-      throw new RpcError("forbidden", `Only the assignee (${nameOf(task.assigneeAgentId)}), the creator or the lead can update task "${task.title}".`);
+      throw new RpcError("forbidden", `Only the assignee (${nameOf(task.assigneeAgentId)}), or the creator can update task "${task.title}".`);
     }
     const patch: Partial<Task> = { status: input.status };
     if (input.result != null && String(input.result).trim()) patch.result = String(input.result).trim();
     const updated = updateTask(task.id, patch);
     const run = input.runId ? safe(() => ctx.repos.runs.get(input.runId!)) : null;
     const isOwnTaskRun = !!run && run.taskId === task.id;
+    if (updated.status === "cancelled" && !isOwnTaskRun) {
+      for (const r of activeRuns(task.threadId)) if (r.taskId === task.id) engine.cancel(r.id);
+    }
     if (SETTLED.includes(updated.status)) {
       // inside the task's own run, finishing is processed when the run ends (onRunFinished)
       if (!isOwnTaskRun) onTaskSettled(updated, input.runId, depthOf(input.runId) + 1, true);
@@ -521,14 +699,12 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
   // ───────────── descriptions for list_* tools ─────────────
   function describeAgents(thread: Thread, selfId: ID): string {
     const runs = activeRuns(thread.id);
-    const lead = leadOf(thread);
     const lines = allAgents()
       .filter((a) => a.enabled)
       .sort((a, b) => Number(thread.participantAgentIds.includes(b.id)) - Number(thread.participantAgentIds.includes(a.id)))
       .map((a) => {
         const run = runs.find((r) => r.agentId === a.id && ACTIVE_RUN.has(r.status));
         const tags: string[] = [a.role];
-        if (thread.mode === "team" && a.id === lead) tags.push("lead");
         if (a.id === selfId) tags.push("you");
         if (!thread.participantAgentIds.includes(a.id)) tags.push("not in thread");
         const state = run ? `busy${run.activity ? ` (${run.activity})` : ""}` : "idle";
@@ -550,12 +726,14 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
   }
 
   function postPublic(threadId: ID, agentId: ID, text: string, runId: ID | null): Message {
-    return postAgent(threadId, agentId, null, "public", [{ type: "text", text }], runId);
+    const m = postAgent(threadId, agentId, null, "public", [{ type: "text", text }], runId);
+    wakeMentioned(threadId, agentId, text, m.id, runId);
+    return m;
   }
 
   // ───────────── TeamCoordinator ─────────────
   function routeUserMessage(thread: Thread, message: Message, mentionAgentIds: ID[]): ID[] {
-    budgets.set(thread.id, { runs: 0, limitNotified: false });
+    budgets.set(thread.id, { runs: 0, limitNotified: false, since: message.createdAt, wrapUps: 0, wrappedAt: 0 });
     const enabled = (id: ID) => !!agentById(id)?.enabled;
     const mentions = new Set<ID>((mentionAgentIds ?? []).filter(enabled));
     // also parse @Name in the text
@@ -563,18 +741,13 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
       .filter((p): p is Extract<ContentPart, { type: "text" }> => p.type === "text")
       .map((p) => p.text)
       .join("\n");
-    if (text.includes("@")) {
-      for (const a of allAgents()) {
-        if (!a.enabled) continue;
-        const re = new RegExp(`(^|[\\s(])@${escapeRe(a.name)}(?![\\p{L}\\p{N}_])`, "iu");
-        if (re.test(text)) mentions.add(a.id);
-      }
-    }
+    for (const id of mentionedIn(text, allAgents().filter((a) => a.enabled))) mentions.add(id);
     let out: ID[];
-    if (mentions.size) out = [...mentions];
-    else if (thread.mode === "team") {
-      const l = leadOf(thread);
-      out = l ? [l] : [];
+    if (thread.mode === "team" && (!mentions.size || /@(all|team|everyone|mọi người|cả nhóm|cả team)(?![\p{L}\p{N}_])/iu.test(text))) {
+      out = membersOf(thread);
+    } else if (mentions.size) {
+      out = [...mentions];
+      if (thread.mode === "team") out.reduce((t, id) => ensureParticipant(t, id), thread);
     } else {
       const first = thread.participantAgentIds.find(enabled);
       const def = settings()?.defaultAgentId;
@@ -584,11 +757,9 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
     return out;
   }
 
-  function extraTools(thread: Thread, agent: AgentProfile): string[] {
+  function extraTools(thread: Thread, agent: AgentProfile, task?: Task | null): string[] {
     if (thread.mode === "team") {
-      const tools = ["message_agent", "list_agents", "list_tasks", "update_task", "report_to_user"];
-      if (isLead(thread, agent.id) || agent.role === "orchestrator" || agent.role === "planner") tools.push("delegate_task");
-      return tools;
+      return ["list_tasks", "update_task", ...(task ? ["report_to_user"] : ["claim_task", "delegate_task"])];
     }
     if (agent.role === "orchestrator") return ["list_agents", "delegate_task", "message_agent", "list_tasks", "update_task"];
     return [];
@@ -597,7 +768,6 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
   function buildSystemPrompt(args: { thread: Thread; agent: AgentProfile; task: Task | null; project: Project; teammates: AgentProfile[] }): string {
     const { thread, agent, task, project } = args;
     const runs = activeRuns(thread.id);
-    const lead = leadOf(thread);
     const seen = new Set<ID>();
     const roster: RosterEntry[] = [];
     const add = (a: AgentProfile) => {
@@ -609,7 +779,6 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
         busy: !!run,
         activity: run?.activity,
         inThread: thread.participantAgentIds.includes(a.id) || a.id === agent.id,
-        isLead: thread.mode === "team" && a.id === lead,
         isSelf: a.id === agent.id,
       });
     };
@@ -619,8 +788,8 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
       const a = agentById(id);
       if (a) add(a);
     }
-    const tools = extraTools(thread, agent);
-    if (tools.includes("delegate_task")) for (const a of allAgents()) if (a.enabled) add(a);
+    const tools = extraTools(thread, agent, task);
+    if (thread.mode !== "team" && tools.includes("delegate_task")) for (const a of allAgents()) if (a.enabled) add(a);
 
     const deps = task ? task.dependsOn.map((d) => safe(() => ctx.repos.tasks.get(d))).filter((t): t is Task => !!t) : [];
     const s = settings();
@@ -632,7 +801,7 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
       dependencyTasks: deps,
       roster,
       orchestrationTools: tools,
-      isLead: isLead(thread, agent.id),
+      customPersona: !!agent.systemPrompt?.trim() && !isStockPersona(agent),
       isCliAgent: isCliAgent(agent),
       env: envInfo(),
       locale: s?.locale === "en" ? "en" : "vi",
@@ -641,7 +810,9 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
   }
 
   function buildHistory(args: { thread: Thread; agent: AgentProfile; messages: Message[]; task: Task | null; trigger: RunTrigger }): ProviderMessage[] {
-    const { agent, task, trigger } = args;
+    const { thread, agent, task, trigger } = args;
+    const team = thread.mode === "team";
+    markBoardSeen(thread.id, agent.id, task?.id);
     const names = new Map(allAgents().map((a) => [a.id, a.name]));
     const nm = (id: ID | null) => (id ? names.get(id) ?? "Agent" : "User");
 
@@ -702,6 +873,10 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
       if (!last || last.role === "assistant") tail.push(agentMessageTurnHint(nm(trigger.fromAgentId)));
     } else if (task) {
       tail.push(`[HipIDE]: Continue your task "${task.title}" (id ${task.id}).`);
+    }
+    if (team) {
+      const mine = task ? [] : (safe(() => ctx.repos.tasks.listByThread(thread.id)) ?? []).filter((t) => t.assigneeAgentId === agent.id && t.status === "in_progress");
+      tail.unshift(boardText(describeTasks(thread), mine));
     }
     if (tail.length) kept.push({ role: "user", blocks: [{ type: "text", text: tail.join("\n\n") }], cost: 0 });
 
@@ -786,9 +961,23 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
   }
 
   function onRunFinished(outcome: RunOutcome) {
+    closing.add(outcome.run.id);
     try {
       const { run } = outcome;
       const depth = depthOf(run.id);
+      const team = safe(() => ctx.repos.threads.get(run.threadId))?.mode === "team";
+      const waiting = run.taskId ? waitingMentions.get(`${run.threadId}:${run.agentId}`) : undefined;
+      if (waiting) {
+        waitingMentions.delete(`${run.threadId}:${run.agentId}`);
+        if (run.status !== "cancelled") autoEnqueue(waiting.req, waiting.depth);
+      }
+      if (team && run.status === "done") wakeMentioned(run.threadId, run.agentId, outcome.finalText, outcome.messageId, run.id);
+      if (team && run.status === "cancelled" && !run.taskId) {
+        // stopped while talking: what they had just put on the board must not start later
+        for (const t of ctx.repos.tasks.listByThread(run.threadId)) {
+          if (t.status === "todo" && t.createdByAgentId === run.agentId && t.createdAt >= run.startedAt) updateTask(t.id, { status: "cancelled" });
+        }
+      }
       if (run.taskId) {
         let task = safe(() => ctx.repos.tasks.get(run.taskId!));
         if (task) {
@@ -809,9 +998,14 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
         }
       }
       // the agent may now be free to take its next queued task
-      if (run.status !== "cancelled") scheduleReady(run.threadId, depth + 1);
+      if (run.status !== "cancelled") {
+        scheduleReady(run.threadId, depth + 1);
+        if (team) wrapUpWhenDone(run.threadId, depth + 1);
+      }
     } catch (e) {
       ctx.log.error("team: onRunFinished failed", e);
+    } finally {
+      closing.delete(outcome.run.id);
     }
   }
 
@@ -842,8 +1036,9 @@ export function createTeamCoordinator(ctx: AppContext, engine: RunEngine): TeamC
     },
     threadOrThrow,
     resolveAgent,
-    leadOf,
     delegate,
+    claim,
+    staleBoard,
     sendAgentMessage,
     updateTaskFromAgent,
     describeAgents,

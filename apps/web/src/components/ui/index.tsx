@@ -1,6 +1,7 @@
 /**
  * Minimal shared UI kit. FROZEN API during the parallel build (shell agent may restyle internals, not signatures).
  */
+import { AiMark } from "@/components/AiIcon";
 import { forwardRef, useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { BookOpen, Bot, Brain, ChartColumn, Code, Compass, Cpu, Crown, FileText, FlaskConical, HardHat, Lightbulb, Package, Palette, Puzzle, Rocket, Ruler, ScanSearch, Search, Shield, Target, Wrench, Zap, type LucideIcon } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
@@ -146,7 +147,7 @@ export function AgentAvatar({ avatar, size = 22, className }: { avatar: string; 
   const Icon = AVATAR_ICONS[avatar];
   return (
     <span className={cn("inline-flex shrink-0 items-center justify-center rounded-md bg-hover font-medium text-fg", className)} style={{ width: size, height: size, fontSize: size * 0.5 }}>
-      {Icon ? <Icon size={Math.round(size * 0.58)} strokeWidth={1.75} /> : avatar}
+      {avatar.startsWith("ai:") ? <AiMark hint={avatar.slice(3)} size={Math.round(size * 0.62)} /> : Icon ? <Icon size={Math.round(size * 0.58)} strokeWidth={1.75} /> : avatar}
     </span>
   );
 }

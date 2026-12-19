@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AgentProfile, AgentRun, ID, RpcParams, RunStatus, Thread } from "@hipide/shared";
 import {
   Activity,
-  Crown,
   Network,
   Pencil,
   Plus,
@@ -21,7 +20,7 @@ import { dataStore, useAgents, useApprovals, useRuns, useThread } from "@/stores
 import { useTasks } from "@/features/tasks/useTasks";
 import { AgentEditor } from "./AgentEditor";
 import { TeamGraph } from "./TeamGraph";
-import { errMsg, formatElapsed, formatTokens, isActiveRun, roleLabel } from "./constants";
+import { errMsg, formatElapsed, formatTokens, isActiveRun } from "./constants";
 
 const GRAPH_KEY = "hipide.agentsPanel.graph";
 
@@ -107,11 +106,7 @@ export function AgentsPanel({ threadId }: { threadId: ID | null }) {
     );
   }
 
-  const leadId = thread.leadAgentId;
-  const participantIds = [...thread.participantAgentIds];
-  if (leadId && !participantIds.includes(leadId)) participantIds.unshift(leadId);
-  // lead first, keep the rest in thread order
-  participantIds.sort((a, b) => Number(b === leadId) - Number(a === leadId));
+  const participantIds = thread.participantAgentIds;
 
   const runsByAgent = new Map<ID, AgentRun[]>();
   for (const r of runs) {
@@ -142,29 +137,16 @@ export function AgentsPanel({ threadId }: { threadId: ID | null }) {
 
   const setMode = (mode: Thread["mode"]) => {
     if (mode === thread.mode) return;
-    const patch: ThreadPatch = { mode };
-    if (mode === "team" && !thread.leadAgentId && thread.participantAgentIds[0]) patch.leadAgentId = thread.participantAgentIds[0];
-    void updateThread(thread.id, patch);
-  };
-
-  const setLead = (id: ID) => {
-    const participants = thread.participantAgentIds.includes(id) ? thread.participantAgentIds : [...thread.participantAgentIds, id];
-    void updateThread(thread.id, { leadAgentId: id, participantAgentIds: participants }).then((t) => t && toast.success(`${agentMap.get(id)?.name ?? "Agent"} is now ${thread.mode === "team" ? "the lead" : "the main agent"}`));
+    void updateThread(thread.id, { mode });
   };
 
   const addParticipant = (id: ID) => {
     if (thread.participantAgentIds.includes(id)) return;
-    const participants = [...thread.participantAgentIds, id];
-    const patch: ThreadPatch = { participantAgentIds: participants };
-    if (!thread.leadAgentId) patch.leadAgentId = id;
-    void updateThread(thread.id, patch);
+    void updateThread(thread.id, { participantAgentIds: [...thread.participantAgentIds, id] });
   };
 
   const removeParticipant = (id: ID) => {
-    const participants = thread.participantAgentIds.filter((x) => x !== id);
-    const patch: ThreadPatch = { participantAgentIds: participants };
-    if (thread.leadAgentId === id) patch.leadAgentId = participants[0] ?? null;
-    void updateThread(thread.id, patch);
+    void updateThread(thread.id, { participantAgentIds: thread.participantAgentIds.filter((x) => x !== id) });
   };
 
   const candidates = agents.filter((a) => !participantIds.includes(a.id));
@@ -208,8 +190,8 @@ export function AgentsPanel({ threadId }: { threadId: ID | null }) {
       </div>
       <div className="px-3 pb-2 text-[10.5px] leading-snug text-faint">
         {thread.mode === "team"
-          ? "The lead plans, splits work into tasks and delegates to teammates who run in parallel."
-          : "One agent answers. Switch to Team to let a lead orchestrate several agents."}
+          ? "A group chat: everybody answers, and they share out the work among themselves."
+          : "One agent answers. Switch to Team to chat with several agents as a group."}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -263,7 +245,6 @@ export function AgentsPanel({ threadId }: { threadId: ID | null }) {
               now={now}
               stopping={stopping}
               onStop={stop}
-              onSetLead={() => setLead(id)}
               onRemove={() => removeParticipant(id)}
               onEdit={() => setEditAgent(id)}
             />
@@ -326,7 +307,6 @@ function AgentRow({
   now,
   stopping,
   onStop,
-  onSetLead,
   onRemove,
   onAdd,
   onEdit,
@@ -340,12 +320,10 @@ function AgentRow({
   now: number;
   stopping: Record<string, boolean>;
   onStop(runId?: ID): void;
-  onSetLead?(): void;
   onRemove?(): void;
   onAdd?(): void;
   onEdit(): void;
 }) {
-  const isLead = thread.leadAgentId === agentId;
   const active = runs.filter(isActiveRun);
   const latest = active[0] ?? runs[0];
   const tokens = runs.reduce((n, r) => n + runTokens(r), 0);
@@ -366,11 +344,6 @@ function AgentRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span className={cn("truncate text-[12.5px] font-semibold", !agent?.enabled && agent && "text-muted line-through")}>{agent?.name ?? "Unknown agent"}</span>
-            {isLead && (
-              <Badge tone="warn" className="gap-0.5 px-1 py-0 text-[9.5px]">
-                <Crown className="h-2.5 w-2.5" /> {thread.mode === "team" ? "Lead" : "Main"}
-              </Badge>
-            )}
             {approvals > 0 && (
               <Badge tone="warn" className="gap-0.5 px-1 py-0 text-[9.5px]" >
                 <ShieldAlert className="h-2.5 w-2.5" /> {approvals}
@@ -378,8 +351,7 @@ function AgentRow({
             )}
           </div>
           <div className="truncate text-[10.5px] text-muted">
-            {agent ? roleLabel(agent.role) : "deleted"}
-            {agent?.model ? ` · ${agent.model}` : ""}
+            {agent ? agent.model ?? "default model" : "deleted"}
             {tokens > 0 ? ` · ${formatTokens(tokens)} tok` : ""}
           </div>
         </div>
@@ -387,11 +359,6 @@ function AgentRow({
           {onAdd && (
             <IconBtn title="Add to thread" onClick={onAdd}>
               <Plus className="h-3 w-3" />
-            </IconBtn>
-          )}
-          {onSetLead && !isLead && (
-            <IconBtn title={thread.mode === "team" ? "Make lead" : "Make main agent"} onClick={onSetLead}>
-              <Crown className="h-3 w-3" />
             </IconBtn>
           )}
           {agent && (
@@ -561,7 +528,7 @@ function AddAgentPicker({ candidates, onPick, onClose, onCreate }: { candidates:
                 {a.name}
                 {!a.enabled && <span className="ml-1 text-[10px] text-faint">(disabled)</span>}
               </div>
-              <div className="truncate text-[10.5px] text-muted">{a.description || roleLabel(a.role)}</div>
+              <div className="truncate text-[10.5px] text-muted">{a.description || a.model || "default model"}</div>
             </div>
           </button>
         ))}
