@@ -10,31 +10,19 @@ export function errMsg(e: unknown): string {
 
 export interface ProviderMeta {
   name: string;
-  short: string;
-  color: string;
   subtitle: string;
 }
 
 export const PROVIDERS: Record<ProviderKind, ProviderMeta> = {
-  "anthropic-api": { name: "Anthropic API", short: "A", color: "#d97757", subtitle: "Claude qua API key" },
-  "openai-compat": { name: "OpenAI-compatible", short: "AI", color: "#10a37f", subtitle: "OpenAI / OpenRouter / relay mua ngoài" },
-  "gemini-api": { name: "Gemini API", short: "G", color: "#4285f4", subtitle: "Google AI Studio key" },
-  "claude-code": { name: "Claude (Pro/Max)", short: "C", color: "#d97757", subtitle: "Tài khoản Claude qua Claude Code" },
-  "codex-cli": { name: "ChatGPT (Codex)", short: "GP", color: "#10a37f", subtitle: "Tài khoản ChatGPT qua Codex CLI" },
-  "gemini-cli": { name: "Google Gemini", short: "Gm", color: "#4285f4", subtitle: "Tài khoản Google qua Gemini CLI" },
+  "anthropic-api": { name: "Anthropic API", subtitle: "Claude qua API key" },
+  "openai-compat": { name: "OpenAI-compatible", subtitle: "OpenAI / OpenRouter / relay mua ngoài" },
+  "gemini-api": { name: "Gemini API", subtitle: "Google AI Studio key" },
+  "claude-code": { name: "Claude (Pro/Max)", subtitle: "Tài khoản Claude qua Claude Code" },
+  "codex-cli": { name: "ChatGPT (Codex)", subtitle: "Tài khoản ChatGPT qua Codex CLI" },
+  "gemini-cli": { name: "Google Gemini", subtitle: "Tài khoản Google qua Gemini CLI" },
 };
 
-export function ProviderLogo({ kind, size = 32 }: { kind: ProviderKind; size?: number }) {
-  const m = PROVIDERS[kind] ?? { short: "?", color: "#555" };
-  return (
-    <span
-      className="inline-flex shrink-0 items-center justify-center rounded-md bg-hover font-medium text-fg"
-      style={{ width: size, height: size, fontSize: size * 0.38 }}
-    >
-      {m.short}
-    </span>
-  );
-}
+export { ProviderLogo } from "@/components/AiIcon";
 
 export function statusTone(s: ConnStatus): "ok" | "warn" | "err" | "default" {
   return s === "connected" ? "ok" : s === "error" ? "err" : s === "disconnected" ? "warn" : "default";

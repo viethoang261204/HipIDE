@@ -110,7 +110,7 @@ function AccountCard({ account: a, isDefault }: { account: ProviderAccount; isDe
   return (
     <Card className={cn("p-3 transition-colors hover:border-faint/60", isDefault && "border-accent/50")}>
       <div className="flex items-start gap-3">
-        <ProviderLogo kind={a.kind} size={36} />
+        <ProviderLogo kind={a.kind} baseUrl={a.baseUrl} model={a.defaultModel} size={36} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             {renaming ? (
@@ -139,7 +139,7 @@ function AccountCard({ account: a, isDefault }: { account: ProviderAccount; isDe
               </Badge>
             )}
           </div>
-          <div className="truncate text-[11px] text-muted">
+          <div className="truncate text-[11px] text-muted" title={a.options?.configDir ? `Thư mục đăng nhập: ${a.options.configDir}` : undefined}>
             {meta?.name ?? a.kind}
             {a.email && <> · {a.email}</>}
             {a.baseUrl && <> · <span className="font-mono">{a.baseUrl}</span></>}
@@ -148,9 +148,8 @@ function AccountCard({ account: a, isDefault }: { account: ProviderAccount; isDe
             <StatusBadge status={a.status} message={a.statusMessage} />
             <Badge>{a.models.length} models</Badge>
             {a.authMode === "api-key" && !a.hasSecret && <Badge tone="warn">no key</Badge>}
-            {a.options?.configDir && <Badge className="font-mono">{a.options.configDir}</Badge>}
           </div>
-          {a.statusMessage && a.status !== "connected" && <div className="mt-1.5 line-clamp-2 text-[11px] text-err/90">{a.statusMessage}</div>}
+          {a.statusMessage && a.status !== "connected" && <div className={cn("mt-1.5 line-clamp-2 text-[11px]", a.status === "error" ? "text-err/90" : "text-muted")}>{a.statusMessage}</div>}
         </div>
         <div className="relative">
           <Button size="icon" variant="ghost" onClick={() => setMenu((m) => !m)}>

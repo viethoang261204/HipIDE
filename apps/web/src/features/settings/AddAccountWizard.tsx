@@ -1,3 +1,4 @@
+import { ModelIcon } from "@/components/AiIcon";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, ExternalLink, KeyRound, Laptop, Plus, Trash2, UserRound, XCircle } from "lucide-react";
 import type { LoginFlow, ProviderAccount, ProviderKind } from "@hipide/shared";
@@ -448,8 +449,9 @@ function ApiKeyStep({ onDone }: { onDone: () => void }) {
               <button
                 key={p.id}
                 onClick={() => setPreset(p.id)}
-                className={cn("h-7 rounded-lg border px-2.5 text-xs transition-colors", preset === p.id ? "border-accent bg-accent/15 text-fg" : "border-transparent bg-elev text-muted hover:text-fg")}
+                className={cn("inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors", preset === p.id ? "border-accent bg-accent/15 text-fg" : "border-transparent bg-elev text-muted hover:text-fg")}
               >
+                <ModelIcon model={p.name} size={13} />
                 {p.name}
               </button>
             ))}

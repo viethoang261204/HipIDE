@@ -2,6 +2,7 @@ import { memo, useMemo, useState, type ReactNode } from "react";
 import type { ApprovalRequest, ContentPart, ID, Message } from "@hipide/shared";
 import { ChevronDown, ChevronRight, Info, MessagesSquare } from "lucide-react";
 import { AgentAvatar, cn } from "@/components/ui";
+import { ModelIcon } from "@/components/AiIcon";
 import { useAccounts, useAgent } from "@/stores/data";
 import { useChatStore, useMessage } from "./store";
 import { Markdown, CopyButton } from "./Markdown";
@@ -137,7 +138,12 @@ function AgentMessage({ m, grouped, approvals }: { m: Message; grouped: boolean;
           <div className="mb-0.5 flex h-5 min-w-0 items-center gap-1.5 text-[12px]">
             <span className="font-semibold text-fg">{agent?.name ?? "Agent"}</span>
             {agent && (ROLE_LABEL[agent.role] ?? agent.role) !== agent.name && <span className="text-[11px] text-muted">{ROLE_LABEL[agent.role] ?? agent.role}</span>}
-            {model && <span className="rounded bg-elev px-1 font-mono text-[10px] text-muted">{shortModel(model)}</span>}
+            {model && (
+              <span className="inline-flex items-center gap-1 rounded bg-elev px-1 font-mono text-[10px] text-muted">
+                <ModelIcon model={model} size={11} />
+                {shortModel(model)}
+              </span>
+            )}
             {m.toAgentId && (
               <span className="inline-flex items-center gap-1 text-[11px] text-muted">
                 → <AgentName agentId={m.toAgentId} />
