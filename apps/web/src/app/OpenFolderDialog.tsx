@@ -69,7 +69,7 @@ export function OpenFolderDialog() {
       width={520}
       title={
         <div className="flex items-center gap-2">
-          <FolderOpen size={15} className="text-accent" /> Open folder
+          <FolderOpen size={15} className="text-clay" /> Open folder
         </div>
       }
       footer={
@@ -94,7 +94,7 @@ export function OpenFolderDialog() {
           <Label hint="Absolute path of the folder on the machine running the HipIDE server">Folder path</Label>
           <Input autoFocus value={path} onChange={(e) => onPath(e.target.value)} placeholder={example} className="font-mono text-[12px]" spellCheck={false} />
           {cwd && (
-            <button type="button" className="mt-1 text-[11px] text-muted hover:text-accent" onClick={() => onPath(cwd)}>
+            <button type="button" className="mt-1 text-[11px] text-muted hover:text-clay" onClick={() => onPath(cwd)}>
               Use server directory: <span className="font-mono">{cwd}</span>
             </button>
           )}

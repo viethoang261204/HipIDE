@@ -1,272 +1,15 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
-import type { ApprovalRequest, ContentPart, ID } from "@hipide/shared";
-import {
-  AlertTriangle,
-  Ban,
-  Brain,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  CircleDashed,
-  FileDiff,
-  FileText,
-  GitBranch,
-  Globe,
-  HardDrive,
-  Link2,
-  ListTodo,
-  Paperclip,
-  Pencil,
-  Plug,
-  Search,
-  SquareTerminal,
-  Users,
-  Wrench,
-  X,
-} from "lucide-react";
+import { memo, useState } from "react";
+import type { ContentPart, ID } from "@hipide/shared";
+import { AlertTriangle, ChevronDown, ChevronRight, Globe, HardDrive, Link2, ListTodo, Paperclip } from "lucide-react";
 import { httpBase } from "@/lib/rpc";
 import { useApp } from "@/stores/app";
-import { Spinner, cn } from "@/components/ui";
+import { cn } from "@/components/ui";
 import { useAgent } from "@/stores/data";
-import { Markdown, CopyButton } from "./Markdown";
+import { Markdown } from "./Markdown";
 import { useTask } from "./store";
-import { fmtBytes, hostOf, isGoogleUrl, prettyToolName, stripAnsi, toPrettyJson, toolFamily, toolSummary, useChatCtx, type ToolFamily } from "./utils";
-import { ApprovalButtons } from "./ApprovalCard";
+import { fmtBytes, hostOf, isGoogleUrl, useChatCtx } from "./utils";
 
 type PartOf<T extends ContentPart["type"]> = Extract<ContentPart, { type: T }>;
-
-// ───────────── thinking ─────────────
-
-export const ThinkingPart = memo(function ThinkingPart({ part, streaming }: { part: PartOf<"thinking">; streaming: boolean }) {
-  const [open, setOpen] = useState(false);
-  const words = part.text.trim() ? part.text.trim().split(/\s+/).length : 0;
-  return (
-    <div className="my-1">
-      <button type="button" onClick={() => setOpen((v) => !v)} className="group inline-flex items-center gap-1.5 rounded-md py-0.5 text-[12px] text-muted hover:text-fg">
-        <Brain className="h-3.5 w-3.5" />
-        <span className={cn(streaming && "chat-shimmer font-medium")}>{streaming ? "Thinking…" : "Thought"}</span>
-        {!streaming && words > 0 && <span className="text-faint">· {words} words</span>}
-        {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3 opacity-60 group-hover:opacity-100" />}
-      </button>
-      {open && (
-        <div className="chat-scroll mt-1 max-h-72 overflow-auto border-l border-line pl-3 text-[12.5px] italic text-muted whitespace-pre-wrap">{part.text || "…"}</div>
-      )}
-    </div>
-  );
-});
-
-// ───────────── tool calls ─────────────
-
-const FAMILY_ICON: Record<ToolFamily, typeof Wrench> = {
-  read: FileText,
-  edit: Pencil,
-  bash: SquareTerminal,
-  grep: Search,
-  web: Globe,
-  drive: HardDrive,
-  delegate: Users,
-  mcp: Plug,
-  git: GitBranch,
-  todo: ListTodo,
-  other: Wrench,
-};
-
-const FAMILY_TINT: Record<ToolFamily, string> = {
-  read: "text-muted",
-  edit: "text-muted",
-  bash: "text-muted",
-  grep: "text-muted",
-  web: "text-muted",
-  drive: "text-muted",
-  delegate: "text-muted",
-  mcp: "text-muted",
-  git: "text-muted",
-  todo: "text-muted",
-  other: "text-muted",
-};
-
-function StatusIcon({ status }: { status: PartOf<"tool_call">["status"] }) {
-  switch (status) {
-    case "pending":
-      return <CircleDashed className="h-3.5 w-3.5 text-faint" />;
-    case "awaiting-approval":
-      return <AlertTriangle className="h-3.5 w-3.5 text-warn chat-pulse-dot" />;
-    case "running":
-      return <Spinner className="h-3 w-3 text-accent border-[1.5px]" />;
-    case "done":
-      return <Check className="h-3.5 w-3.5 text-ok" />;
-    case "error":
-      return <X className="h-3.5 w-3.5 text-err" />;
-    case "denied":
-      return <Ban className="h-3.5 w-3.5 text-err/80" />;
-  }
-}
-
-function TodoList({ input }: { input: unknown }) {
-  const todos = (input as any)?.todos ?? (input as any)?.plan;
-  if (!Array.isArray(todos)) return null;
-  return (
-    <ul className="space-y-0.5 px-3 py-2 text-[12px]">
-      {todos.map((t: any, i: number) => {
-        const st = t.status ?? t.state;
-        return (
-          <li key={i} className="flex items-start gap-2">
-            {st === "completed" ? <Check className="mt-0.5 h-3 w-3 text-ok" /> : st === "in_progress" ? <Spinner className="mt-0.5 h-3 w-3 border-[1.5px] text-accent" /> : <CircleDashed className="mt-0.5 h-3 w-3 text-faint" />}
-            <span className={cn(st === "completed" && "text-muted line-through")}>{t.content ?? t.step ?? t.title ?? String(t)}</span>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-export const ToolCallPart = memo(function ToolCallPart({ part, approval }: { part: PartOf<"tool_call">; approval?: ApprovalRequest }) {
-  const fam = toolFamily(part.tool);
-  const Icon = FAMILY_ICON[fam];
-  const summary = useMemo(() => toolSummary(part.tool, part.input), [part.tool, part.input]);
-  const isBash = fam === "bash";
-  const live = part.status === "running";
-  const [open, setOpen] = useState(false);
-  const autoOpen = (isBash && live && !!part.output) || part.status === "awaiting-approval" || fam === "todo";
-  const expanded = open || autoOpen;
-  const output = useMemo(() => (part.output ? stripAnsi(part.output) : ""), [part.output]);
-  const inputText = useMemo(() => toPrettyJson(part.input), [part.input]);
-  const outRef = useRef<HTMLPreElement>(null);
-
-  useEffect(() => {
-    if (live && outRef.current) outRef.current.scrollTop = outRef.current.scrollHeight;
-  }, [output, live]);
-
-  const outLines = output ? output.split("\n").length : 0;
-
-  return (
-    <div
-      className={cn(
-        "my-0.5 overflow-hidden rounded-md text-[12px]",
-        expanded && "bg-panel",
-        part.status === "awaiting-approval" && "bg-warn/8",
-      )}
-    >
-      <button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full min-w-0 items-center gap-2 px-2 py-1 text-left hover:bg-hover/60">
-        <Icon className={cn("h-3.5 w-3.5 shrink-0", FAMILY_TINT[fam])} />
-        <span className="shrink-0 font-medium text-fg">{prettyToolName(part.tool)}</span>
-        <span className={cn("min-w-0 flex-1 truncate font-mono text-[11.5px] text-muted", live && "chat-shimmer")}>{summary}</span>
-        {!expanded && outLines > 0 && part.status === "done" && <span className="shrink-0 text-[10.5px] text-faint">{outLines} lines</span>}
-        <StatusIcon status={part.status} />
-        {expanded ? <ChevronDown className="h-3 w-3 shrink-0 text-faint" /> : <ChevronRight className="h-3 w-3 shrink-0 text-faint" />}
-      </button>
-      {approval && part.status === "awaiting-approval" && (
-        <div className="flex items-center gap-2 border-t border-warn/30 bg-warn/5 px-2.5 py-1.5">
-          <span className="flex-1 truncate text-[11.5px] text-warn">{approval.summary || "Cần bạn cho phép"}</span>
-          <ApprovalButtons approval={approval} compact />
-        </div>
-      )}
-      {expanded && (
-        <div className="border-t border-line/70 bg-bg/40">
-          {fam === "todo" ? (
-            <TodoList input={part.input} />
-          ) : (
-            <>
-              {inputText && !(isBash && summary && inputText.length < 400 && open === false) && (
-                <div className="relative">
-                  <div className="flex items-center justify-between px-2.5 pt-1.5 text-[10px] text-faint">
-                    <span>Input</span>
-                    <CopyButton text={inputText} />
-                  </div>
-                  <pre className="chat-scroll max-h-56 overflow-auto px-2.5 pb-2 font-mono text-[11.5px] leading-relaxed text-muted whitespace-pre-wrap break-all">{inputText}</pre>
-                </div>
-              )}
-              {(output || live) && (
-                <div className="border-t border-line/50">
-                  <div className="flex items-center justify-between px-2.5 pt-1.5 text-[10px] text-faint">
-                    <span>{part.isError || part.status === "error" ? "Error" : "Output"}</span>
-                    {output && <CopyButton text={output} />}
-                  </div>
-                  <pre
-                    ref={outRef}
-                    className={cn(
-                      "chat-scroll max-h-72 overflow-auto px-2.5 pb-2 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap break-all",
-                      part.isError || part.status === "error" ? "text-err/90" : "text-fg/85",
-                    )}
-                  >
-                    {output || (live ? "…" : "")}
-                  </pre>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
-    </div>
-  );
-});
-
-// ───────────── diff ─────────────
-
-export function parsePatch(patch: string) {
-  const lines: Array<{ kind: "add" | "del" | "ctx" | "hunk"; text: string }> = [];
-  let added = 0;
-  let removed = 0;
-  for (const raw of patch.split("\n")) {
-    if (raw.startsWith("+++") || raw.startsWith("---") || raw.startsWith("diff ") || raw.startsWith("index ") || raw.startsWith("\\ No newline")) continue;
-    if (raw.startsWith("@@")) lines.push({ kind: "hunk", text: raw });
-    else if (raw.startsWith("+")) lines.push({ kind: "add", text: raw.slice(1) }), added++;
-    else if (raw.startsWith("-")) lines.push({ kind: "del", text: raw.slice(1) }), removed++;
-    else lines.push({ kind: "ctx", text: raw.startsWith(" ") ? raw.slice(1) : raw });
-  }
-  while (lines.length && lines[lines.length - 1]!.kind === "ctx" && !lines[lines.length - 1]!.text) lines.pop();
-  return { lines, added, removed };
-}
-
-export const DiffPart = memo(function DiffPart({ part }: { part: PartOf<"diff"> }) {
-  const openFile = useApp((s) => s.openFile);
-  const parsed = useMemo(() => parsePatch(part.patch), [part.patch]);
-  const [open, setOpen] = useState(false);
-  const added = part.added ?? parsed.added;
-  const removed = part.removed ?? parsed.removed;
-  const MAX = 14;
-  const shown = open ? parsed.lines : parsed.lines.slice(0, MAX);
-  const name = part.path.split("/").pop();
-  const dir = part.path.slice(0, part.path.length - (name?.length ?? 0));
-  return (
-    <div className="my-1.5 overflow-hidden rounded-lg bg-panel/60 text-[12px]">
-      <button type="button" onClick={() => openFile(part.path, { diff: true })} className="flex w-full items-center gap-2 px-2 py-1 text-left hover:bg-hover/60" title="Open diff in editor">
-        <FileDiff className="h-3.5 w-3.5 shrink-0 text-muted" />
-        <span className="min-w-0 truncate font-mono text-[11.5px]">
-          <span className="text-faint">{dir}</span>
-          <span className="text-fg">{name}</span>
-        </span>
-        <span className="ml-auto shrink-0 font-mono text-[11px]">
-          <span className="text-ok">+{added}</span> <span className="text-err">-{removed}</span>
-        </span>
-      </button>
-      {parsed.lines.length > 0 && (
-        <div className="chat-scroll max-h-[360px] overflow-auto border-t border-line/70 bg-bg/50 py-1 font-mono text-[11.5px] leading-[1.55]">
-          {shown.map((l, i) => (
-            <div
-              key={i}
-              className={cn(
-                "flex whitespace-pre px-2.5",
-                l.kind === "add" && "bg-ok/10 text-[#7ee2a0]",
-                l.kind === "del" && "bg-err/10 text-[#ff9a9a]",
-                l.kind === "hunk" && "text-accent-2/70 py-0.5",
-                l.kind === "ctx" && "text-muted",
-              )}
-            >
-              <span className="mr-2 inline-block w-2 select-none text-faint">{l.kind === "add" ? "+" : l.kind === "del" ? "-" : l.kind === "hunk" ? "" : " "}</span>
-              {l.text || " "}
-            </div>
-          ))}
-        </div>
-      )}
-      {parsed.lines.length > MAX && (
-        <button type="button" onClick={() => setOpen((v) => !v)} className="w-full border-t border-line/70 py-1 text-[11px] text-muted hover:bg-hover hover:text-fg">
-          {open ? "Thu gọn" : `+${parsed.lines.length - MAX} dòng nữa`}
-        </button>
-      )}
-    </div>
-  );
-});
 
 // ───────────── links ─────────────
 
@@ -361,7 +104,7 @@ export function ImagePart({ part }: { part: PartOf<"image"> }) {
 
 const TASK_TONE: Record<string, string> = {
   todo: "text-muted",
-  in_progress: "text-accent",
+  in_progress: "text-clay",
   blocked: "text-warn",
   review: "text-accent-2",
   done: "text-ok",
@@ -373,11 +116,11 @@ export function TaskRefPart({ taskId }: { taskId: ID }) {
   const { threadId } = useChatCtx();
   const task = useTask(threadId, taskId);
   const assignee = useAgent(task?.assigneeAgentId ?? null);
-  const setRightPanel = useApp((s) => s.setRightPanel);
+  const openSide = useApp((s) => s.openSide);
   return (
     <button
       type="button"
-      onClick={() => setRightPanel("tasks")}
+      onClick={() => openSide("tasks")}
       className="my-0.5 mr-1 inline-flex max-w-full items-center gap-1.5 rounded-md bg-elev px-2 py-1 text-[12px]"
       title={task?.description}
     >

@@ -13,6 +13,13 @@ const api = {
   /** native folder picker, resolves to an absolute path or null */
   pickFolder: (): Promise<string | null> => ipcRenderer.invoke("hipide:pickFolder"),
   setTitleBarTheme: (theme: { color?: string; symbolColor?: string }): Promise<void> => ipcRenderer.invoke("hipide:setTitleBarTheme", theme),
+  /** system notification; a click brings the window back and opens the chat */
+  notify: (n: { title: string; body?: string; threadId?: string; silent?: boolean }): Promise<void> => ipcRenderer.invoke("hipide:notify", n),
+  onOpenThread: (cb: (threadId: string) => void): (() => void) => {
+    const h = (_e: unknown, id: string) => cb(id);
+    ipcRenderer.on("hipide:openThread", h);
+    return () => ipcRenderer.removeListener("hipide:openThread", h);
+  },
 };
 
 contextBridge.exposeInMainWorld("hipideDesktop", api);

@@ -226,7 +226,7 @@ export function AgentsPanel({ threadId }: { threadId: ID | null }) {
         {participantIds.length === 0 && !adding && (
           <div className="mx-1 rounded-lg border border-dashed border-line px-3 py-4 text-center text-[11px] text-faint">
             No agents in this thread.{" "}
-            <button className="text-accent hover:underline" onClick={() => setAdding(true)}>
+            <button className="text-clay hover:underline" onClick={() => setAdding(true)}>
               Add one
             </button>
           </div>
@@ -333,7 +333,7 @@ function AgentRow({
     <div
       className={cn(
         "group rounded-lg border px-2 py-1.5 transition-colors",
-        active.length ? (waiting ? "border-warn/40 bg-warn/5" : "border-accent/40 bg-accent/5") : "border-transparent hover:border-line hover:bg-elev/60",
+        active.length ? (waiting ? "border-warn/40 bg-warn/5" : "border-clay/40 bg-accent/5") : "border-transparent hover:border-line hover:bg-elev/60",
       )}
     >
       <div className="flex items-center gap-2">
@@ -394,7 +394,7 @@ function RunLine({ run, taskTitle, now, stopping, onStop }: { run: AgentRun; tas
     <div className="mt-1 flex items-start gap-1.5 pl-[34px]">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 text-[10.5px]">
-          <span className={cn("font-medium", meta.tone === "warn" ? "text-warn" : meta.tone === "accent" ? "text-accent" : "text-muted")}>{meta.label}</span>
+          <span className={cn("font-medium", meta.tone === "warn" ? "text-warn" : meta.tone === "accent" ? "text-clay" : "text-muted")}>{meta.label}</span>
           <span className="tabular-nums text-faint">{formatElapsed(now - run.startedAt)}</span>
           {tokens > 0 && <span className="tabular-nums text-faint">{formatTokens(tokens)} tok</span>}
         </div>

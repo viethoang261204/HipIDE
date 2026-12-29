@@ -5,17 +5,30 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { ID } from "@hipide/shared";
+import { useApp } from "@/stores/app";
 
-export type TabKind = "file" | "diff";
+export type TabKind = "file" | "diff" | "version";
 
 export interface EditorTab {
-  /** unique: `file:<path>` or `diff:<path>` */
+  /** unique: `file:<path>`, `diff:<path>` or `version:<id>:<path>` */
   key: string;
   path: string;
   kind: TabKind;
   /** preview tabs are replaced by the next preview open; shown in italics */
   preview: boolean;
+  /** for kind "version": which entry of the timeline */
+  version?: { id: string; label: string };
 }
+
+export interface EditorPrefs {
+  /** null = only for Markdown and plain text */
+  wrap: boolean | null;
+  minimap: boolean;
+  fontSize: number;
+}
+
+/** something the menus ask the editor or the file tree to do */
+export type EditorCommand = "save" | "saveAll" | "close" | "closeAll" | "split" | "run" | "newFile" | "newFolder";
 
 export interface ProjectTabs {
   tabs: EditorTab[];
@@ -65,14 +78,19 @@ interface EditorState {
   reveal: Reveal | null;
   cursor: CursorInfo | null;
   quickOpen: boolean;
-  searchOpen: boolean;
   searchFocusNonce: number;
+  /** folder the search is limited to, set from the file tree */
+  searchGlob: string;
+  /** file in the right half of a split editor */
+  split: Record<ID, string | null>;
+  prefs: EditorPrefs;
+  command: { id: EditorCommand; nonce: number } | null;
   /** path the explorer asked to open as a preview tab via useApp.openFile (consumed by EditorArea) */
   previewHint: string | null;
   /** "reveal in explorer" request */
   explorerReveal: { path: string; nonce: number } | null;
 
-  open(projectId: ID, path: string, opts?: { kind?: TabKind; preview?: boolean; line?: number; col?: number; endCol?: number }): void;
+  open(projectId: ID, path: string, opts?: { kind?: TabKind; preview?: boolean; line?: number; col?: number; endCol?: number; version?: EditorTab["version"] }): void;
   close(projectId: ID, key: string): void;
   closeMany(projectId: ID, keys: string[]): void;
   setActive(projectId: ID, key: string | null): void;
@@ -85,7 +103,11 @@ interface EditorState {
   clearBuffers(): void;
   setCursor(c: CursorInfo | null): void;
   setQuickOpen(v: boolean): void;
-  setSearchOpen(v: boolean): void;
+  /** show the Search side bar */
+  focusSearch(glob?: string): void;
+  setSplit(projectId: ID, path: string | null): void;
+  setPrefs(p: Partial<EditorPrefs>): void;
+  run(id: EditorCommand): void;
   clearReveal(): void;
   setPreviewHint(path: string | null): void;
   revealInExplorer(path: string): void;
@@ -111,15 +133,18 @@ export const useEditor = create<EditorState>()(
       reveal: null,
       cursor: null,
       quickOpen: false,
-      searchOpen: false,
       searchFocusNonce: 0,
+      searchGlob: "",
+      split: {},
+      prefs: { wrap: null, minimap: true, fontSize: 13 },
+      command: null,
       previewHint: null,
       explorerReveal: null,
 
       open: (projectId, path, opts = {}) =>
         set((s) => {
           const kind = opts.kind ?? "file";
-          const key = tabKey(kind, path);
+          const key = opts.version ? `version:${opts.version.id}:${path}` : tabKey(kind, path);
           const preview = opts.preview ?? false;
           const cur = s.projects[projectId] ?? EMPTY;
           let tabs = cur.tabs.slice();
@@ -127,7 +152,7 @@ export const useEditor = create<EditorState>()(
           if (existing >= 0) {
             if (!preview && tabs[existing].preview) tabs[existing] = { ...tabs[existing], preview: false };
           } else {
-            const tab: EditorTab = { key, path, kind, preview };
+            const tab: EditorTab = { key, path, kind, preview, ...(opts.version && { version: opts.version }) };
             const previewIdx = preview ? tabs.findIndex((t) => t.preview) : -1;
             if (previewIdx >= 0) tabs[previewIdx] = tab;
             else {
@@ -188,15 +213,17 @@ export const useEditor = create<EditorState>()(
         set((s) => {
           const map = (p: string) => (isUnder(p, from) ? to + p.slice(from.length) : p);
           const pt = updateProject(s, projectId, (p) => ({
-            tabs: p.tabs.map((t) => (isUnder(t.path, from) ? { ...t, path: map(t.path), key: tabKey(t.kind, map(t.path)) } : t)),
-            active: p.active ? p.active.replace(/^(file|diff):(.*)$/, (_m, k: string, rest: string) => `${k}:${map(rest)}`) : null,
+            tabs: p.tabs.map((t) => (isUnder(t.path, from) ? { ...t, path: map(t.path), key: t.version ? `version:${t.version.id}:${map(t.path)}` : tabKey(t.kind, map(t.path)) } : t)),
+            active: p.active ? p.active.replace(/^(file|diff|version:[^:]+):(.*)$/, (_m, k: string, rest: string) => `${k}:${map(rest)}`) : null,
           }));
-          return { ...pt, recent: { ...s.recent, [projectId]: (s.recent[projectId] ?? []).map(map) } };
+          const half = s.split[projectId];
+          return { ...pt, split: { ...s.split, [projectId]: half ? map(half) : null }, recent: { ...s.recent, [projectId]: (s.recent[projectId] ?? []).map(map) } };
         }),
 
       removePath: (projectId, path) =>
         set((s) => ({
           recent: { ...s.recent, [projectId]: (s.recent[projectId] ?? []).filter((p) => !isUnder(p, path)) },
+          split: s.split[projectId] && isUnder(s.split[projectId], path) ? { ...s.split, [projectId]: null } : s.split,
         })),
 
       setBuffer: (path, patch) =>
@@ -220,7 +247,13 @@ export const useEditor = create<EditorState>()(
       clearBuffers: () => set({ buffers: {}, cursor: null }),
       setCursor: (cursor) => set({ cursor }),
       setQuickOpen: (quickOpen) => set({ quickOpen }),
-      setSearchOpen: (searchOpen) => set((s) => ({ searchOpen, searchFocusNonce: searchOpen ? s.searchFocusNonce + 1 : s.searchFocusNonce })),
+      focusSearch: (glob) => {
+        useApp.getState().openSide("search");
+        set((s) => ({ searchFocusNonce: s.searchFocusNonce + 1, searchGlob: glob ?? s.searchGlob }));
+      },
+      setSplit: (projectId, path) => set((s) => ({ split: { ...s.split, [projectId]: path } })),
+      setPrefs: (p) => set((s) => ({ prefs: { ...s.prefs, ...p } })),
+      run: (id) => set((s) => ({ command: { id, nonce: (s.command?.nonce ?? 0) + 1 } })),
       clearReveal: () => set({ reveal: null }),
       setPreviewHint: (previewHint) => set({ previewHint }),
       revealInExplorer: (path) => set({ explorerReveal: { path, nonce: Date.now() + Math.random() } }),
@@ -228,7 +261,7 @@ export const useEditor = create<EditorState>()(
     {
       name: "hipide-editor",
       version: 1,
-      partialize: (s) => ({ projects: s.projects, recent: s.recent, searchOpen: s.searchOpen }),
+      partialize: (s) => ({ projects: s.projects, recent: s.recent, split: s.split, prefs: s.prefs }),
     },
   ),
 );

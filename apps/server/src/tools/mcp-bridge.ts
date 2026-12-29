@@ -21,6 +21,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { ID } from "@hipide/shared";
 import type { AppContext, McpBridge } from "../core/context.ts";
+import { PLAN_DENIED, effectivePolicy, judge } from "../orchestrator/policy.ts";
 import type { Tool, ToolContext } from "./types.ts";
 
 export { registerWebTools } from "./web/index.ts";
@@ -55,20 +56,12 @@ function errorMessage(e: unknown): string {
 /** Decide whether a non read-only tool may run for this agent (mirrors the engine policy). */
 async function authorize(ctx: AppContext, scope: BridgeScope, tool: Tool, input: unknown, callId: string): Promise<{ ok: true } | { ok: false; reason: string }> {
   if (tool.readOnly) return { ok: true };
-  const agent = ctx.repos.agents.get(scope.agentId);
-  const mode = agent?.permissionMode ?? "ask";
-  // Coordination between agents is never a workspace side effect – always allowed.
-  if (tool.category === "orchestration") return { ok: true };
-  if (mode === "read-only") {
-    return { ok: false, reason: `Agent "${agent?.name ?? scope.agentId}" is in read-only mode; tool "${tool.name}" is not allowed.` };
-  }
-  if (mode === "full-auto") return { ok: true };
-  if (mode === "auto-edit" && tool.category === "fs") return { ok: true };
-  try {
-    if (ctx.repos.approvalRules.isAllowed(scope.agentId, tool.name)) return { ok: true };
-  } catch {
-    /* fall through to asking */
-  }
+  const policy = effectivePolicy(ctx.repos.agents.get(scope.agentId) ?? { permissionMode: "ask" }, ctx.repos.threads.get(scope.threadId));
+  const verdict = judge(policy, { name: tool.name, input, category: tool.category }, ctx.workspace.rootOf(scope.projectId), () =>
+    ctx.repos.approvalRules.isAllowed(scope.agentId, tool.name),
+  );
+  if (verdict === "allow") return { ok: true };
+  if (verdict === "deny") return { ok: false, reason: PLAN_DENIED };
   let summary = tool.name;
   try {
     summary = tool.summarize?.(input) ?? `${tool.name} ${JSON.stringify(input).slice(0, 300)}`;

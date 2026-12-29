@@ -211,7 +211,7 @@ function GoogleSection({ connectors }: { connectors: Connector[] }) {
               </div>
             </div>
             <div className="flex items-center justify-between">
-              <button className="flex items-center gap-1 text-xs text-accent hover:underline" onClick={() => setGuide((g) => !g)}>
+              <button className="flex items-center gap-1 text-xs text-clay hover:underline" onClick={() => setGuide((g) => !g)}>
                 <BookOpen className="h-3.5 w-3.5" /> Hướng dẫn từng bước {guide ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
               </button>
               <Button variant="primary" size="sm" loading={saving} disabled={!clientId.trim() || !secret.trim()} onClick={save}>
@@ -226,7 +226,7 @@ function GoogleSection({ connectors }: { connectors: Connector[] }) {
                     <span className="flex-1">
                       {s.text}{" "}
                       {s.link && (
-                        <a href={s.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-accent hover:underline">
+                        <a href={s.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-clay hover:underline">
                           mở <ExternalLink className="h-3 w-3" />
                         </a>
                       )}
@@ -246,8 +246,8 @@ function GoogleSection({ connectors }: { connectors: Connector[] }) {
       </Card>
 
       {connecting && (
-        <div className="mb-2.5 flex items-center gap-2 rounded-lg border border-accent/30 bg-accent/5 px-3 py-2 text-xs text-muted">
-          <Spinner className="h-3 w-3 text-accent" /> Đang chờ bạn hoàn tất đăng nhập Google trong tab mới…
+        <div className="mb-2.5 flex items-center gap-2 rounded-lg border border-clay/30 bg-accent/5 px-3 py-2 text-xs text-muted">
+          <Spinner className="h-3 w-3 text-clay" /> Đang chờ bạn hoàn tất đăng nhập Google trong tab mới…
           <span className="flex-1" />
           <button className="text-faint hover:text-fg" onClick={() => setConnecting(false)}>
             huỷ
@@ -292,7 +292,7 @@ function GithubSection({ connectors }: { connectors: Connector[] }) {
       description={
         <>
           Cho phép agent đọc repo, file, issue và PR qua link GitHub (kể cả repo private). Dùng{" "}
-          <a className="text-accent hover:underline" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">
+          <a className="text-clay hover:underline" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">
             fine-grained personal access token
           </a>{" "}
           với quyền Contents / Issues / Pull requests: Read.

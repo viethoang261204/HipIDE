@@ -108,7 +108,7 @@ function AccountCard({ account: a, isDefault }: { account: ProviderAccount; isDe
   };
 
   return (
-    <Card className={cn("p-3 transition-colors hover:border-faint/60", isDefault && "border-accent/50")}>
+    <Card className={cn("p-3 transition-colors hover:border-faint/60", isDefault && "border-clay/50")}>
       <div className="flex items-start gap-3">
         <ProviderLogo kind={a.kind} baseUrl={a.baseUrl} model={a.defaultModel} size={36} />
         <div className="min-w-0 flex-1">

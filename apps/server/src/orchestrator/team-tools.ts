@@ -25,6 +25,8 @@ function strList(v: unknown): string[] {
     .filter(Boolean);
 }
 
+const BOARD_CLOSED = "The chat is in plan mode: nobody takes or hands out tasks until the user approves the plan. Write the split into the plan instead.";
+
 async function guard(fn: () => Promise<ToolResult> | ToolResult): Promise<ToolResult> {
   try {
     return await fn();
@@ -57,6 +59,7 @@ export function registerTeamTools(ctx: AppContext, team: TeamInternal): void {
         guard(() => {
           const taskId = str(input?.task_id ?? input?.taskId);
           const title = str(input?.title);
+          if (team.threadOrThrow(t.threadId).chatMode === "plan") return err(BOARD_CLOSED);
           if (!taskId && !title) return err("Give a 'title' (new work) or a 'task_id' (existing task).");
           const { task, note } = team.claim(
             { threadId: t.threadId, agentId: t.agentId, taskId: taskId || null, title, description: str(input?.description), dependsOn: strList(input?.depends_on ?? input?.dependsOn) },
@@ -89,6 +92,7 @@ export function registerTeamTools(ctx: AppContext, team: TeamInternal): void {
       execute: (input: any, t: ToolContext) =>
         guard(async () => {
           const thread = team.threadOrThrow(t.threadId);
+          if (thread.chatMode === "plan") return err(BOARD_CLOSED);
           const ref = str(input?.agent ?? input?.assignee);
           if (!ref) return err("Missing 'agent'. " + team.describeAgents(thread, t.agentId));
           const title = str(input?.title);

@@ -21,6 +21,7 @@ import type {
   ToolCallStatus,
   Usage,
 } from "@hipide/shared";
+import { PLAN_DENIED, effectivePolicy, judge, planModePrompt, type ToolCallInfo, type Verdict } from "./policy.ts";
 import type { AppContext } from "../core/context.ts";
 import type { AccountWithSecret, Provider, ProviderBlock, ProviderEvent, ProviderMessage, RunInput } from "../providers/types.ts";
 import type { Tool, ToolSpec } from "../tools/types.ts";
@@ -124,6 +125,7 @@ function addUsage(a: Usage | undefined, b: Usage): Usage {
     inputTokens: (a?.inputTokens ?? 0) + (b.inputTokens ?? 0),
     outputTokens: (a?.outputTokens ?? 0) + (b.outputTokens ?? 0),
   };
+  if (a?.cachedTokens || b.cachedTokens) out.cachedTokens = (a?.cachedTokens ?? 0) + (b.cachedTokens ?? 0);
   if (a?.costUsd != null || b.costUsd != null) out.costUsd = (a?.costUsd ?? 0) + (b.costUsd ?? 0);
   return out;
 }
@@ -561,6 +563,7 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
     let pendingActivity: string | null = null;
     let lastActivityEmit = 0;
     let notified = false;
+    let bill: { thread: Thread; agent: AgentProfile; account: AccountWithSecret; model: string } | null = null;
 
     updateRun(run, { status: "running", startedAt: Date.now() });
     refreshThreadStatus(run.threadId);
@@ -586,8 +589,11 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
     try {
       const thread = ctx.repos.threads.get(run.threadId);
       if (!thread) throw new Error("Thread not found");
-      const agent = ctx.repos.agents.get(run.agentId);
-      if (!agent) throw new Error("Agent not found (it may have been deleted)");
+      const profile = ctx.repos.agents.get(run.agentId);
+      if (!profile) throw new Error("Agent not found (it may have been deleted)");
+      // the chat's mode and model apply to everything below
+      const policy = effectivePolicy(profile, thread);
+      const agent: AgentProfile = { ...profile, permissionMode: policy.permission };
       if (!agent.enabled) throw new Error(`Agent "${agent.name}" is disabled`);
       const project = ctx.repos.projects.get(thread.projectId);
       if (!project) throw new Error("Project not found");
@@ -608,8 +614,11 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
       } catch (e) {
         throw new Error(`Provider "${account.kind}" is not available: ${errMsg(e)}`);
       }
-      const model = pickModel(agent, account);
+      const model = (thread.mode === "solo" && thread.model) || pickModel(agent, account);
       if (!model && !provider.info.selfExecutesTools) throw new Error(`Account "${account.label}" has no model – pick one in the agent settings`);
+
+      updateRun(run, { accountId: account.id, model, chatMode: thread.chatMode ?? null });
+      bill = { thread, agent, account, model };
 
       // mark task in progress
       if (task && task.status === "todo") {
@@ -640,7 +649,8 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
         .filter((id) => id !== agent.id)
         .map((id) => ctx.repos.agents.get(id))
         .filter((x): x is AgentProfile => !!x);
-      const system = coordinator().buildSystemPrompt({ thread, agent, task, project, teammates });
+      let system = coordinator().buildSystemPrompt({ thread, agent, task, project, teammates });
+      if (policy.plan) system += `\n\n${planModePrompt(thread.mode === "team")}`;
 
       const talkOnly = a.lane === "chat";
       const tools = resolveTools(thread, agent, task, talkOnly);
@@ -706,6 +716,13 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
       stream.close();
     }
     updateRun(run, { status: finalStatus, endedAt: Date.now(), error: errorText, activity: undefined });
+    if (bill) {
+      try {
+        ctx.repos.usage.record(run, bill);
+      } catch (e) {
+        ctx.log.warn("record usage failed", e);
+      }
+    }
     approvals.denyRun(run.id);
     safeFinished(run, finalText, messageId);
   }
@@ -852,6 +869,7 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
           tools: specs,
           cwd: project.rootPath,
           permissionMode: agent.permissionMode,
+          effort: thread.effort,
           signal,
           meta: { threadId: thread.id, agentId: agent.id, runId: run.id },
         },
@@ -914,8 +932,9 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
     if (!tool) return fail("error", `Tool "${call.name}" is not available to this agent.`);
     if (signal.aborted) return fail("error", "Cancelled");
 
-    // approval
-    if (needsApproval(tool, agent)) {
+    const verdict = judgeCall(thread.id, agent, project, { name: tool.name, input: call.input, category: tool.category, readOnly: tool.readOnly });
+    if (verdict === "deny") return fail("denied", PLAN_DENIED);
+    if (verdict === "ask") {
       stream.updateToolPart(call.index, { status: "awaiting-approval" });
       args.setActivity(`waiting for approval: ${tool.name}`);
       const decision = await approvals.request(
@@ -967,23 +986,10 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
     }
   }
 
-  function needsApproval(tool: Tool, agent: AgentProfile): boolean {
-    if (tool.readOnly || tool.category === "orchestration") return false;
-    try {
-      if (ctx.repos.approvalRules.isAllowed(agent.id, tool.name)) return false;
-    } catch {
-      /* ignore */
-    }
-    switch (agent.permissionMode) {
-      case "full-auto":
-        return false;
-      case "auto-edit":
-        return tool.category !== "fs";
-      case "ask":
-      case "read-only":
-      default:
-        return true;
-    }
+  /** live: the user may switch the chat's mode (or an agent's permissions) while agents are working */
+  function judgeCall(threadId: ID, agent: AgentProfile, project: Project, call: ToolCallInfo): Verdict {
+    const policy = effectivePolicy(ctx.repos.agents.get(agent.id) ?? agent, ctx.repos.threads.get(threadId));
+    return judge(policy, call, project.rootPath, () => ctx.repos.approvalRules.isAllowed(agent.id, call.name));
   }
 
   function upsertNativeTool(stream: MessageStream, e: Extract<ProviderEvent, { type: "native_tool" }>) {
@@ -1049,13 +1055,16 @@ export function createRunEngine(ctx: AppContext, opts: EngineOptions): RunEngine
           history,
           tools: tools.map(toSpec),
           cwd: project.rootPath,
-          permissionMode: args.talkOnly ? "ask" : agent.permissionMode,
+          permissionMode: args.talkOnly && agent.permissionMode !== "read-only" ? "ask" : agent.permissionMode,
+          effort: thread.effort,
           signal,
           sessionKey,
           hostMcp: bridge ? { name: "hipide", url: bridge.url } : null,
           extraMcpServers,
           requestApproval: async (r) => {
             if (args.talkOnly) return "deny";
+            const verdict = judgeCall(thread.id, agent, project, { name: r.tool, input: r.input });
+            if (verdict !== "ask") return verdict;
             const idx = stream.findToolPart(r.callId);
             if (idx >= 0) stream.updateToolPart(idx, { status: "awaiting-approval" });
             const decision = await approvals.request(

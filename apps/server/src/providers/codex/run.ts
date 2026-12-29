@@ -55,6 +55,14 @@ export function policyFor(mode: RunInput["permissionMode"]): CodexPolicy {
   }
 }
 
+/** the model sees "read-only sandbox" and would give up instead of asking, so tell it that asking is the way */
+function accessNote(mode: RunInput["permissionMode"]): string {
+  if (mode === "read-only") return "";
+  if (mode === "full-auto") return "You have full access. Nothing you run needs approval.";
+  const start = mode === "auto-edit" ? "You can edit files in the project freely." : "You can edit files and run commands here: the user approves each one.";
+  return `${start} When the sandbox blocks something the task needs, request approval for it (escalated permissions) and go on once it is granted. An approved command really runs, so trust its result. Do not answer that you only have read access.`;
+}
+
 function sandboxPolicyObject(sandbox: CodexPolicy["sandbox"], cwd: string): Record<string, unknown> {
   if (sandbox === "danger-full-access") return { type: "dangerFullAccess" };
   if (sandbox === "workspace-write") return { type: "workspaceWrite", writableRoots: [cwd], networkAccess: false, excludeTmpdirEnvVar: false, excludeSlashTmp: false };
@@ -99,7 +107,8 @@ export class MethodNotSupported extends Error {}
 export async function runAppServerTurn(ctx: AppContext, lease: Lease, input: RunInput, onEvent: (e: ProviderEvent) => void): Promise<void> {
   const server = lease.server;
   const opts = accountOptions(input.account);
-  const { model, effort } = parseModel(input.model, opts);
+  const { model, effort: ownEffort } = parseModel(input.model, opts);
+  const effort = input.effort ?? ownEffort;
   const policy = policyFor(input.permissionMode);
   const hostName = input.hostMcp?.name || "hipide";
 
@@ -109,7 +118,7 @@ export async function runAppServerTurn(ctx: AppContext, lease: Lease, input: Run
     sandbox: policy.sandbox,
     config: { mcp_servers: mcpServersConfig(input) },
     ...(model ? { model } : {}),
-    ...(input.system?.trim() ? { developerInstructions: input.system } : {}),
+    developerInstructions: [input.system?.trim(), accessNote(input.permissionMode)].filter(Boolean).join("\n\n"),
   };
 
   // ── state ──
@@ -120,7 +129,7 @@ export async function runAppServerTurn(ctx: AppContext, lease: Lease, input: Run
   let interruptSent = false;
   let lastError: string | null = null;
   let lastErrorInfo: unknown = null;
-  const usage = { input: 0, output: 0, seen: false };
+  const usage = { input: 0, cached: 0, output: 0, seen: false };
   const tools = new Map<string, { name: string; input: unknown; output: string; status: ToolCallStatus; lastFlush: number; timer: NodeJS.Timeout | null }>();
   const textItems = new Set<string>();
   const reasoningItems = new Map<string, { summary: boolean; any: boolean }>();
@@ -200,7 +209,7 @@ export async function runAppServerTurn(ctx: AppContext, lease: Lease, input: Run
         toolEmit(id, reason === "end_turn" ? {} : { isError: true });
       }
     }
-    if (usage.seen) emit({ type: "usage", usage: { inputTokens: usage.input, outputTokens: usage.output } });
+    if (usage.seen) emit({ type: "usage", usage: { inputTokens: usage.input, cachedTokens: usage.cached, outputTokens: usage.output } });
     resolveDone(reason);
   };
 
@@ -366,6 +375,7 @@ export async function runAppServerTurn(ctx: AppContext, lease: Lease, input: Run
         if (last) {
           usage.seen = true;
           usage.input += Number(last.inputTokens ?? 0);
+          usage.cached += Number(last.cachedInputTokens ?? 0);
           usage.output += Number(last.outputTokens ?? 0);
         }
         break;

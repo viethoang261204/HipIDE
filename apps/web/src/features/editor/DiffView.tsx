@@ -73,7 +73,7 @@ export function DiffView({ projectId, path, onSave }: { projectId: ID; path: str
     });
     de.setModel({ original, modified });
     diffRef.current = de;
-    de.getModifiedEditor().addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveRef.current());
+    de.getModifiedEditor().addAction({ id: "hipide.save", label: "Save", keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS], run: () => saveRef.current() });
     const upd = () => {
       const changes = de.getLineChanges() ?? [];
       let added = 0;

@@ -122,6 +122,17 @@ export interface Project {
 }
 
 export type ThreadMode = "solo" | "team";
+
+/**
+ * How much agents may do on their own in a chat:
+ * manual = ask before edits and commands; accept-edits = edit project files, ask for the rest;
+ * plan = look around and present a plan, change nothing; auto = run lower-risk actions, ask for risky ones.
+ */
+export type ChatMode = "manual" | "accept-edits" | "plan" | "auto";
+export const CHAT_MODES: ChatMode[] = ["manual", "accept-edits", "plan", "auto"];
+
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+export const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 export type ThreadStatus = "idle" | "running" | "waiting-approval" | "error";
 
 export interface Thread {
@@ -132,6 +143,12 @@ export interface Thread {
   mode: ThreadMode;
   participantAgentIds: ID[];
   leadAgentId: ID | null;
+  /** null = each agent's own permission mode */
+  chatMode?: ChatMode | null;
+  /** null = the account's / model's default */
+  effort?: Effort | null;
+  /** solo chats: use this model instead of the agent's own */
+  model?: string | null;
   status: ThreadStatus;
   archived: boolean;
   pinned: boolean;
@@ -164,7 +181,56 @@ export type MessageRole = "user" | "agent" | "system";
 export interface Usage {
   inputTokens: number;
   outputTokens: number;
+  /** part of inputTokens that came from the provider's prompt cache */
+  cachedTokens?: number;
   costUsd?: number;
+}
+
+/** tokens and cost of finished work, added up per local day, account, model and agent */
+export interface UsageRow {
+  /** local date, YYYY-MM-DD */
+  day: string;
+  accountId: ID | null;
+  accountLabel: string;
+  kind: ProviderKind | null;
+  model: string;
+  agentId: ID;
+  agentName: string;
+  runs: number;
+  inputTokens: number;
+  cachedTokens: number;
+  outputTokens: number;
+  /** null when the provider reports no price */
+  costUsd: number | null;
+}
+
+export interface UsageThreadRow {
+  threadId: ID;
+  title: string;
+  /** false when the chat was deleted since */
+  exists: boolean;
+  runs: number;
+  inputTokens: number;
+  cachedTokens: number;
+  outputTokens: number;
+  costUsd: number | null;
+  lastAt: Millis;
+}
+
+/** one usage window of a subscription (5 hours, week…) */
+export interface LimitWindow {
+  id: string;
+  label: string;
+  usedPercent: number;
+  resetsAt?: Millis;
+}
+
+export interface AccountLimits {
+  accountId: ID;
+  plan?: string;
+  windows: LimitWindow[];
+  error?: string;
+  checkedAt: Millis;
 }
 
 export interface Message {
@@ -218,6 +284,10 @@ export interface AgentRun {
   activity?: string;
   error?: string;
   usage?: Usage;
+  accountId?: ID | null;
+  model?: string | null;
+  /** chat mode the run started with */
+  chatMode?: ChatMode | null;
   startedAt: Millis;
   endedAt?: Millis;
 }
@@ -283,6 +353,8 @@ export interface FileNode {
   name: string;
   type: "file" | "dir";
   size?: number;
+  /** matched by .gitignore */
+  ignored?: boolean;
   children?: FileNode[];
 }
 
@@ -322,12 +394,89 @@ export interface GitCommit {
   date: string;
 }
 
+export interface GitBlame {
+  commits: Record<string, { author: string; time: Millis; summary: string }>;
+  /** commit hash of each line; null = not committed yet */
+  lines: Array<string | null>;
+}
+
+/** one version of a file: a commit, or a copy kept when it was saved in HipIDE */
+export interface TimelineEntry {
+  id: string;
+  source: "git" | "save" | "agent" | "disk";
+  time: Millis;
+  /** commit message */
+  label?: string;
+  author?: string;
+}
+
+/** a terminal that is still running on the server */
+export interface TerminalInfo {
+  termId: ID;
+  shell: string;
+  /** recent output, to draw it again */
+  data: string;
+}
+
+// ───────────────────────── Extensions ─────────────────────────
+
+/** a search result of the Open VSX registry; id = "<publisher>.<name>" */
+export interface MarketExtension {
+  id: string;
+  name: string;
+  publisher: string;
+  version: string;
+  description: string;
+  downloads: number;
+  icon?: string;
+}
+
+export interface ExtensionInfo extends MarketExtension {
+  themes: Array<{ label: string; type: "dark" | "light" }>;
+  /** number of snippets */
+  snippets: number;
+}
+
+/** a VS Code colour theme; rules use TextMate scopes */
+export interface ExtensionTheme {
+  label: string;
+  type: "dark" | "light";
+  colors: Record<string, string>;
+  rules: Array<{ scopes: string[]; foreground?: string; fontStyle?: string }>;
+}
+
+export interface SnippetFile {
+  /** VS Code language id; "" = see each item's scope */
+  language: string;
+  items: Array<{ name: string; prefixes: string[]; body: string; description: string; scope?: string }>;
+}
+
+export interface LiveServer {
+  projectId: ID;
+  port: number;
+  /** origin, without a trailing slash */
+  url: string;
+}
+
+/** a group the user made to sort chats in the side bar */
+export interface ChatGroup {
+  id: ID;
+  name: string;
+  threadIds: ID[];
+}
+
 export interface Settings {
   theme: "dark" | "light" | "system";
   defaultAgentId: ID | null;
   defaultLeadAgentId: ID | null;
   maxParallelRuns: number;
   locale: "vi" | "en";
+  /** built-in extensions switched on or off by the user */
+  extensions?: Record<string, boolean>;
+  formatOnSave?: boolean;
+  /** colour theme of an installed extension; null = HipIDE's own */
+  colorTheme?: { ext: string; label: string } | null;
+  chatGroups?: ChatGroup[];
   [key: string]: unknown;
 }
 
@@ -362,12 +511,18 @@ export interface RpcMethods {
   "threads.list": { params: { projectId?: ID; includeArchived?: boolean }; result: Thread[] };
   "threads.get": { params: { id: ID }; result: { thread: Thread; messages: Message[]; tasks: Task[]; runs: AgentRun[] } };
   "threads.create": {
-    params: { projectId: ID; title?: string; mode?: ThreadMode; participantAgentIds?: ID[]; leadAgentId?: ID | null };
+    params: { projectId: ID; title?: string; mode?: ThreadMode; participantAgentIds?: ID[]; leadAgentId?: ID | null; chatMode?: ChatMode | null; effort?: Effort | null; model?: string | null };
     result: Thread;
   };
-  "threads.update": { params: { id: ID; patch: Partial<Pick<Thread, "title" | "mode" | "participantAgentIds" | "leadAgentId" | "archived" | "pinned">> }; result: Thread };
+  "threads.update": { params: { id: ID; patch: Partial<Pick<Thread, "title" | "mode" | "participantAgentIds" | "leadAgentId" | "archived" | "pinned" | "chatMode" | "effort" | "model">> }; result: Thread };
   "threads.remove": { params: { id: ID }; result: { ok: true } };
   "messages.list": { params: { threadId: ID; before?: Millis; limit?: number }; result: Message[] };
+
+  // usage
+  /** days: how many local days back, today included; omitted = everything */
+  "usage.summary": { params: { days?: number; projectId?: ID }; result: { rows: UsageRow[]; threads: UsageThreadRow[] } };
+  /** plan limits of subscription accounts (cached for a minute unless refresh) */
+  "usage.limits": { params: { refresh?: boolean }; result: AccountLimits[] };
 
   // agents (db module)
   "agents.list": { params: {}; result: AgentProfile[] };
@@ -424,6 +579,13 @@ export interface RpcMethods {
   "fs.write": { params: { projectId: ID; path: string; content: string }; result: { ok: true; mtime: Millis } };
   "fs.create": { params: { projectId: ID; path: string; type: "file" | "dir" }; result: { ok: true } };
   "fs.rename": { params: { projectId: ID; from: string; to: string }; result: { ok: true } };
+  /** copies a file or folder; the server picks a free name when `to` exists */
+  "fs.copy": { params: { projectId: ID; from: string; to: string }; result: { path: string } };
+  /** show it in the file manager of the computer */
+  "fs.reveal": { params: { projectId: ID; path: string }; result: { ok: true } };
+  "timeline.list": { params: { projectId: ID; path: string }; result: TimelineEntry[] };
+  /** the file in that version and in the one before it; null = it did not exist */
+  "timeline.read": { params: { projectId: ID; path: string; id: string }; result: { before: string | null; after: string | null } };
   "fs.delete": { params: { projectId: ID; path: string }; result: { ok: true } };
   "fs.search": { params: { projectId: ID; query: string; regex?: boolean; glob?: string; limit?: number }; result: SearchHit[] };
   "fs.findFiles": { params: { projectId: ID; query: string; limit?: number }; result: string[] };
@@ -435,8 +597,23 @@ export interface RpcMethods {
   "git.discard": { params: { projectId: ID; paths: string[] }; result: { ok: true } };
   "git.commit": { params: { projectId: ID; message: string }; result: { hash: string } };
   "git.log": { params: { projectId: ID; limit?: number }; result: GitCommit[] };
+  "git.blame": { params: { projectId: ID; path: string }; result: GitBlame | null };
   "git.init": { params: { projectId: ID }; result: { ok: true } };
-  "term.create": { params: { projectId: ID; cols: number; rows: number; shell?: string }; result: { termId: ID } };
+  // extensions
+  "ext.search": { params: { query?: string; category?: string; offset?: number }; result: { items: MarketExtension[]; total: number } };
+  "ext.list": { params: {}; result: ExtensionInfo[] };
+  "ext.install": { params: { id: string }; result: ExtensionInfo };
+  "ext.uninstall": { params: { id: string }; result: { ok: true } };
+  "ext.theme": { params: { id: string; label: string }; result: ExtensionTheme };
+  "ext.snippets": { params: {}; result: SnippetFile[] };
+  "live.list": { params: {}; result: LiveServer[] };
+  /** path: file to open, relative to the project */
+  "live.start": { params: { projectId: ID; path?: string }; result: { server: LiveServer; url: string } };
+  "live.stop": { params: { projectId: ID }; result: { ok: true } };
+
+  "term.create": { params: { projectId: ID; cols: number; rows: number; shell?: string; cwd?: string }; result: { termId: ID; shell: string } };
+  "term.list": { params: { projectId: ID }; result: TerminalInfo[] };
+  "term.shells": { params: Record<string, never>; result: Array<{ id: string; label: string }> };
   "term.input": { params: { termId: ID; data: string }; result: { ok: true } };
   "term.resize": { params: { termId: ID; cols: number; rows: number }; result: { ok: true } };
   "term.kill": { params: { termId: ID }; result: { ok: true } };
@@ -471,6 +648,8 @@ export interface RpcEvents {
   "term.data": { termId: ID; data: string };
   "term.exit": { termId: ID; code: number | null };
   "settings.updated": Settings;
+  "ext.updated": ExtensionInfo[];
+  "live.updated": LiveServer[];
   "notify": { level: "info" | "success" | "warning" | "error"; title: string; body?: string; threadId?: ID };
 }
 

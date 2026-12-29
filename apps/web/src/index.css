@@ -1,53 +1,52 @@
 @import "tailwindcss";
-@import "@fontsource/ibm-plex-sans/400.css";
-@import "@fontsource/ibm-plex-sans/500.css";
-@import "@fontsource/ibm-plex-sans/600.css";
-@import "@fontsource/ibm-plex-mono/400.css";
-
-/* HipIDE design tokens, taken from the logo: brushed steel on gunmetal.
-   Monochrome. `accent` is steel (primary actions, selection), `accent-2` is the only hue (links, running, toggles).
-   No gradients, glows or uppercase labels; separate areas by fill, use borders only where two equal fills meet. */
+/* HipIDE design tokens. Neutral greys of VS Code's Dark/Light Modern so the app reads as an editor, with one brand
+   colour, clay: `accent` fills buttons, `clay` is its text and line tone. `accent-2` is for links and focus.
+   Separate areas with one-pixel lines, as an editor does. No gradients, glows, uppercase labels or pill shapes. */
 @theme {
-  --color-bg: #191a1d;
-  --color-panel: #202125;
-  --color-elev: #292a2f;
-  --color-hover: #303237;
-  --color-line: #34363c;
-  --color-fg: #e4e5e8;
-  --color-muted: #a0a3ab;
-  --color-faint: #8a8d95;
-  --color-accent: #d5d8de;
-  --color-on-accent: #18191b;
-  --color-accent-2: #86a9d4;
-  --color-ok: #74b38a;
-  --color-warn: #d8a650;
-  --color-err: #e0736b;
+  --color-bg: #1f1f1f;
+  --color-panel: #181818;
+  --color-elev: #2b2b2b;
+  --color-hover: #313131;
+  --color-line: #333333;
+  --color-fg: #d4d4d4;
+  --color-muted: #a3a3a3;
+  --color-faint: #868686;
+  --color-accent: #bd5a38;
+  --color-on-accent: #ffffff;
+  --color-clay: #d97757;
+  --color-accent-2: #4daafc;
+  --color-ok: #73c991;
+  --color-warn: #e2b04a;
+  --color-err: #f48771;
+  --color-chart: #3987e5;
 
-  --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", "Cascadia Code", Consolas, monospace;
+  --font-sans: "Segoe WPC", "Segoe UI", -apple-system, system-ui, "Ubuntu", sans-serif;
+  --font-mono: "Cascadia Code", Consolas, "SF Mono", Menlo, monospace;
 
   --radius-sm: 2px;
   --radius-md: 4px;
-  --radius-lg: 5px;
+  --radius-lg: 4px;
   --radius-xl: 6px;
   --radius-2xl: 8px;
 }
 
 html.light {
-  --color-bg: #f3f4f5;
-  --color-panel: #e9eaec;
-  --color-elev: #ffffff;
-  --color-hover: #dcdee1;
-  --color-line: #d0d2d7;
-  --color-fg: #1d1e21;
-  --color-muted: #565961;
-  --color-faint: #696c74;
-  --color-accent: #2e3036;
+  --color-bg: #ffffff;
+  --color-panel: #f8f8f8;
+  --color-elev: #f0f0f0;
+  --color-hover: #e8e8e8;
+  --color-line: #dedede;
+  --color-fg: #2f2f2f;
+  --color-muted: #5c5c5c;
+  --color-faint: #707070;
+  --color-accent: #bd5a38;
   --color-on-accent: #ffffff;
-  --color-accent-2: #2c5f9e;
+  --color-clay: #a94a2a;
+  --color-accent-2: #005fb8;
   --color-ok: #2a7346;
-  --color-warn: #8a5c0c;
+  --color-warn: #855a0a;
   --color-err: #b5352e;
+  --color-chart: #2a78d6;
 }
 
 html,
@@ -64,9 +63,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-line) transparent;
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line) transparent;
+  }
 }
 
 ::selection {
@@ -89,4 +90,38 @@ select:focus-visible {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* window title bar: draggable, controls in it are not */
+.hip-titlebar {
+  -webkit-app-region: drag;
+}
+.hip-titlebar button,
+.hip-titlebar input {
+  -webkit-app-region: no-drag;
+}
+html.is-desktop .hip-titlebar {
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 140px)) + 4px);
+}
+html.is-desktop.platform-darwin .hip-titlebar {
+  padding-left: 80px;
+  padding-right: 8px;
+}
+
+/* extensions inside the code editor */
+.hip-lens-err {
+  background: color-mix(in srgb, var(--color-err) 9%, transparent);
+}
+.hip-lens-warn {
+  background: color-mix(in srgb, var(--color-warn) 7%, transparent);
+}
+.monaco-editor .hip-lens-text-err {
+  color: var(--color-err);
+}
+.monaco-editor .hip-lens-text-warn {
+  color: var(--color-warn);
+}
+.monaco-editor .hip-blame {
+  color: var(--color-faint);
+  font-style: italic;
 }

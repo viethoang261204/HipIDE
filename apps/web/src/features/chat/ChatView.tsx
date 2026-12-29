@@ -5,16 +5,16 @@
 import "./chat.css";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AgentProfile, AgentRun, ID, Thread } from "@hipide/shared";
-import { AlertTriangle, ArrowDown, Bug, Compass, Eye, FlaskConical, RotateCcw, Sparkles, Square, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, Eye, RotateCcw, X } from "lucide-react";
 import { rpc } from "@/lib/rpc";
 import { useApp } from "@/stores/app";
 import { useAgents, useApprovals, useRuns, useThread } from "@/stores/data";
 import { AgentAvatar, Button, Empty, Spinner, cn, toast } from "@/components/ui";
 import { useChatPrefs, useChatStore } from "./store";
 import { MessageRow } from "./MessageRow";
-import { ApprovalCard, useApprovalShortcuts } from "./ApprovalCard";
+import { ApprovalDock, PLAN_HEADING, PlanDock, useApprovalShortcuts } from "./ApprovalCard";
 import { Composer, type ComposerHandle } from "./Composer";
-import { ChatCtx, fmtElapsed } from "./utils";
+import { ChatCtx, fmtElapsed, fmtTokens } from "./utils";
 
 const ACTIVE = new Set(["queued", "running", "waiting-approval"]);
 const EMPTY_IDS: ID[] = [];
@@ -52,25 +52,20 @@ export function ChatView({ threadId }: { threadId: ID }) {
   });
   const shownIds = useMemo(() => (hiddenCount ? ids.slice(hiddenCount) : ids), [ids, hiddenCount]);
 
-  const approvalMap = useMemo(() => new Map(approvals.map((a) => [a.callId, a] as const)), [approvals]);
-
-  // approvals whose tool_call isn't rendered inline (awaiting-approval) get a standalone card
-  const inlineCallIds = useChatStore((s) => {
-    const td = s.threads[threadId];
-    if (!td) return "";
-    const out: string[] = [];
-    for (const id of td.ids.slice(-60)) {
-      for (const p of td.byId[id]!.parts) if (p.type === "tool_call" && p.status === "awaiting-approval") out.push(p.callId);
-    }
-    return out.join("\n");
-  });
-  const looseApprovals = useMemo(() => {
-    const inline = new Set(inlineCallIds ? inlineCallIds.split("\n") : []);
-    return approvals.filter((a) => !inline.has(a.callId));
-  }, [approvals, inlineCallIds]);
-
   const activeRuns = useMemo(() => runs.filter((r) => ACTIVE.has(r.status)), [runs]);
   const running = activeRuns.length > 0 || thread?.status === "running" || thread?.status === "waiting-approval";
+
+  // plan mode: somebody wrote a plan since the user's last message
+  const hasPlan = useChatStore((s) => {
+    const td = s.threads[threadId];
+    if (!td) return false;
+    for (const id of [...td.ids].reverse()) {
+      const m = td.byId[id]!;
+      if (m.role === "user") return false;
+      if (m.role === "agent" && m.visibility === "public" && m.parts.some((p) => p.type === "text" && PLAN_HEADING.test(p.text))) return true;
+    }
+    return false;
+  });
 
   const stopAll = useCallback(async () => {
     try {
@@ -202,7 +197,7 @@ export function ChatView({ threadId }: { threadId: ID }) {
       >
         <div className="relative min-h-0 flex-1">
           <div ref={scrollRef} onScroll={onScroll} onWheel={onWheel} className="chat-scroll absolute inset-0 overflow-y-auto overflow-x-hidden">
-            <div ref={contentRef} className="mx-auto w-full max-w-[860px] px-4 pb-6 pt-3">
+            <div ref={contentRef} className="mx-auto w-full max-w-[860px] px-5 pb-6 pt-3">
               {status === "loading" && shownIds.length === 0 && (
                 <div className="flex justify-center py-16 text-muted">
                   <Spinner />
@@ -222,7 +217,7 @@ export function ChatView({ threadId }: { threadId: ID }) {
                   <button
                     type="button"
                     onClick={() => clearView(threadId, null)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-elev px-3 py-1 text-[11.5px] text-muted hover:text-fg"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-elev px-3 py-1 text-[11.5px] text-muted hover:text-fg"
                   >
                     <Eye className="h-3 w-3" /> Đã ẩn {hiddenCount} tin nhắn cũ · hiện lại
                   </button>
@@ -241,16 +236,9 @@ export function ChatView({ threadId }: { threadId: ID }) {
               {empty && <EmptyThread thread={thread} onPick={(t) => composerRef.current?.setText(t)} />}
 
               {shownIds.map((id, i) => (
-                <MessageRow key={id} threadId={threadId} id={id} prevId={i > 0 ? shownIds[i - 1]! : null} approvals={approvalMap} />
+                <MessageRow key={id} threadId={threadId} id={id} prevId={i > 0 ? shownIds[i - 1]! : null} team={thread.mode === "team"} />
               ))}
 
-              {looseApprovals.length > 0 && (
-                <div className="mt-2 space-y-2 pl-10">
-                  {looseApprovals.map((a, i) => (
-                    <ApprovalCard key={a.id} approval={a} first={i === 0 && a.id === approvals[0]?.id} />
-                  ))}
-                </div>
-              )}
             </div>
           </div>
 
@@ -258,7 +246,7 @@ export function ChatView({ threadId }: { threadId: ID }) {
             <button
               type="button"
               onClick={() => scrollToBottom(true)}
-              className="chat-fade-in absolute bottom-3 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-elev/95 px-3 py-1.5 text-[12px] text-fg shadow-lg hover:bg-hover"
+              className="chat-fade-in absolute bottom-3 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-md border border-line bg-elev px-3 py-1.5 text-[12px] text-fg shadow-lg hover:bg-hover"
             >
               <ArrowDown className="h-3.5 w-3.5" />
               {unseen > 0 ? `${unseen} tin nhắn mới` : "Xuống mới nhất"}
@@ -266,12 +254,20 @@ export function ChatView({ threadId }: { threadId: ID }) {
           )}
         </div>
 
-        <ActivityStrip threadId={threadId} runs={runs} activeRuns={activeRuns} running={running} onStopAll={stopAll} />
+        <ActivityStrip threadId={threadId} runs={runs} activeRuns={activeRuns} onStopAll={stopAll} />
+
+        {(approvals.length > 0 || (hasPlan && !running && thread.chatMode === "plan")) && (
+          <div className="shrink-0 px-5 pt-1">
+            <div className="mx-auto w-full max-w-[820px]">
+              {approvals.length > 0 ? <ApprovalDock key={approvals[0]!.id} approvals={approvals} /> : <PlanDock threadId={threadId} />}
+            </div>
+          </div>
+        )}
 
         <Composer key={threadId} ref={composerRef} thread={thread} running={running} onStop={stopAll} onSent={() => requestAnimationFrame(() => scrollToBottom())} />
 
         {dropping && (
-          <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-accent/70 bg-accent/[0.06]">
+          <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-clay/70 bg-clay/[0.06]">
             <div className="rounded-xl bg-panel/90 px-4 py-2 text-[13px] font-medium text-fg shadow-lg">Thả file để đính kèm</div>
           </div>
         )}
@@ -296,13 +292,11 @@ const ActivityStrip = memo(function ActivityStrip({
   threadId,
   runs,
   activeRuns,
-  running,
   onStopAll,
 }: {
   threadId: ID;
   runs: AgentRun[];
   activeRuns: AgentRun[];
-  running: boolean;
   onStopAll: () => void;
 }) {
   const now = useNow(activeRuns.length > 0);
@@ -312,36 +306,46 @@ const ActivityStrip = memo(function ActivityStrip({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [runs, dismissed, now],
   );
-  if (!activeRuns.length && !failed.length && !running) return null;
+  if (!activeRuns.length && !failed.length) return null;
   return (
-    <div className="shrink-0 px-4 pt-1">
-      <div className="mx-auto w-full max-w-[860px] space-y-1">
+    <div className="shrink-0 px-5 py-1">
+      <div className="mx-auto w-full max-w-[820px] space-y-1">
         {failed.map((r) => (
           <FailedRun key={r.id} run={r} onDismiss={() => setDismissed((d) => ({ ...d, [r.id]: true }))} />
         ))}
-        {(activeRuns.length > 0 || running) && (
-          <div className="chat-fade-in flex items-center gap-2 rounded-xl bg-panel/80 px-2.5 py-1.5">
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-              {activeRuns.length === 0 && (
-                <span className="flex items-center gap-1.5 text-[12px] text-muted">
-                  <Spinner className="h-3 w-3 border-[1.5px] text-accent" /> <span className="chat-shimmer">Đang xử lý…</span>
-                </span>
-              )}
-              {activeRuns.map((r) => (
-                <RunChip key={r.id} threadId={threadId} run={r} now={now} />
-              ))}
-            </div>
-            <Button size="sm" variant="ghost" onClick={onStopAll} title="Dừng tất cả (chat.stop)" className="shrink-0 text-err hover:text-err">
-              <Square className="h-3 w-3 fill-current" /> Stop all
-            </Button>
-          </div>
+        {activeRuns.map((r) => (
+          <RunLine key={r.id} threadId={threadId} run={r} now={now} alone={activeRuns.length === 1} />
+        ))}
+        {activeRuns.length > 1 && (
+          <button type="button" onClick={onStopAll} className="text-[12px] text-faint hover:text-fg">
+            Dừng cả {activeRuns.length} (Esc)
+          </button>
         )}
       </div>
     </div>
   );
 });
 
-function RunChip({ threadId, run, now }: { threadId: ID; run: AgentRun; now: number }) {
+const FRAMES = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
+
+function Star() {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return setI(4);
+    const t = setInterval(() => setI((n) => (n + 1) % FRAMES.length), 130);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <span aria-hidden className="inline-block w-4 shrink-0 text-center text-[15px] leading-none text-clay">
+      {FRAMES[i]}
+    </span>
+  );
+}
+
+const ACTIVITY_VI: Record<string, string> = { "thinking…": "Đang nghĩ…", "continuing…": "Đang làm tiếp…", "starting…": "Đang khởi động…" };
+
+/** what one agent is doing, how long it has been at it */
+function RunLine({ threadId, run, now, alone }: { threadId: ID; run: AgentRun; now: number; alone: boolean }) {
   const agent = useAgents().find((a) => a.id === run.agentId);
   const task = useChatStore((s) => (run.taskId ? s.threads[threadId]?.tasks[run.taskId] : undefined));
   const [stopping, setStopping] = useState(false);
@@ -356,33 +360,23 @@ function RunChip({ threadId, run, now }: { threadId: ID; run: AgentRun; now: num
   };
   const waiting = run.status === "waiting-approval";
   const queued = run.status === "queued";
-  const label = waiting ? "chờ bạn duyệt" : queued ? "đang chờ lượt" : run.activity || (task ? task.title : "đang làm việc…");
+  const label = waiting ? "Chờ bạn duyệt" : queued ? "Đang chờ lượt" : run.activity ? (ACTIVITY_VI[run.activity] ?? run.activity) : (task?.title ?? "Đang làm…");
+  const tokens = run.usage?.outputTokens;
   return (
-    <span className="group inline-flex min-w-0 max-w-full items-center gap-1.5 text-[12px]">
-      <span className="relative">
-        <AgentAvatar avatar={agent?.avatar ?? "🤖"} color={agent?.color ?? "#555"} size={18} />
-        <span
-          className={cn(
-            "absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ring-panel",
-            waiting ? "bg-warn" : queued ? "bg-faint" : "bg-ok chat-pulse-dot",
-          )}
-        />
-      </span>
-      <span className="shrink-0 font-medium text-fg">{agent?.name ?? "Agent"}</span>
-      <span className={cn("min-w-0 max-w-[320px] truncate", waiting ? "text-warn" : "text-muted", !waiting && !queued && "chat-shimmer")} title={label}>
+    <div className="flex min-w-0 items-center gap-2 text-[13px]">
+      {waiting || queued ? <span className={cn("w-4 shrink-0 text-center", waiting ? "text-warn" : "text-faint")}>•</span> : <Star />}
+      {!alone && <span className="shrink-0 font-medium">{agent?.name ?? "Agent"}</span>}
+      <span className={cn("min-w-0 truncate", waiting ? "text-warn" : queued ? "text-muted" : "text-clay")} title={label}>
         {label}
       </span>
-      <span className="shrink-0 font-mono text-[10.5px] text-faint">{fmtElapsed(now - run.startedAt)}</span>
-      <button
-        type="button"
-        onClick={stop}
-        disabled={stopping}
-        title={`Dừng ${agent?.name ?? "agent"}`}
-        className="shrink-0 rounded p-0.5 text-faint opacity-60 hover:bg-err/15 hover:text-err group-hover:opacity-100 disabled:opacity-40"
-      >
-        {stopping ? <Spinner className="h-3 w-3 border-[1.5px]" /> : <Square className="h-2.5 w-2.5 fill-current" />}
+      <span className="shrink-0 text-[12px] tabular-nums text-faint">
+        {fmtElapsed(now - run.startedAt)}
+        {tokens ? ` · ${fmtTokens(tokens)} token` : ""}
+      </span>
+      <button type="button" onClick={stop} disabled={stopping} title={`Dừng ${agent?.name ?? "agent"}`} className="shrink-0 text-[12px] text-faint hover:text-fg disabled:opacity-50">
+        {stopping ? "Đang dừng…" : alone ? "Esc để dừng" : "Dừng"}
       </button>
-    </span>
+    </div>
   );
 }
 
@@ -412,10 +406,10 @@ function FailedRun({ run, onDismiss }: { run: AgentRun; onDismiss: () => void })
 // ───────────── empty state ─────────────
 
 const SOLO_SUGGESTIONS = [
-  { icon: Compass, title: "Giải thích codebase", text: "Hãy đọc qua project này và giải thích kiến trúc tổng quan, các module chính và luồng dữ liệu." },
-  { icon: Bug, title: "Tìm & sửa bug", text: "Tìm các bug tiềm ẩn hoặc chỗ xử lý lỗi còn thiếu trong project, rồi đề xuất và sửa." },
-  { icon: FlaskConical, title: "Viết test", text: "Viết unit test cho các hàm quan trọng nhất chưa có test, và chạy thử." },
-  { icon: Sparkles, title: "Refactor", text: "Đề xuất các chỗ nên refactor để code dễ đọc và dễ bảo trì hơn, kèm diff." },
+  { title: "Giải thích codebase", text: "Hãy đọc qua project này và giải thích kiến trúc tổng quan, các module chính và luồng dữ liệu." },
+  { title: "Tìm & sửa bug", text: "Tìm các bug tiềm ẩn hoặc chỗ xử lý lỗi còn thiếu trong project, rồi đề xuất và sửa." },
+  { title: "Viết test", text: "Viết unit test cho các hàm quan trọng nhất chưa có test, và chạy thử." },
+  { title: "Refactor", text: "Đề xuất các chỗ nên refactor để code dễ đọc và dễ bảo trì hơn, kèm diff." },
 ];
 
 const TEAM_SUGGESTIONS = [

@@ -1,6 +1,6 @@
 /**
  * Main editor surface: tab strip, breadcrumbs, Monaco code / diff views, image & binary previews,
- * disk-conflict bars, Quick Open (Ctrl+P), Find in files (Ctrl+Shift+F) and a status line.
+ * disk-conflict bars, a second editor on the right and Quick Open (Ctrl+P).
  * Consumes useApp().openFileRequest so any feature can open a file (optionally at a line or as a diff).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -11,7 +11,8 @@ import {
   FileQuestion,
   FileX,
   FolderTree,
-  GitBranch,
+  History,
+  SplitSquareHorizontal,
   GitCompare,
   Pin,
   RefreshCw,
@@ -22,11 +23,14 @@ import {
   ZoomIn,
   ZoomOut,
   Code2,
+  Columns2,
+  Radio,
+  Sparkles,
 } from "lucide-react";
 import type { ID } from "@hipide/shared";
 import { onReconnect, useEvent } from "@/lib/rpc";
 import { useApp } from "@/stores/app";
-import { useProject } from "@/stores/data";
+import { dataStore, useProject } from "@/stores/data";
 import { Button, cn, Empty, Spinner, toast } from "@/components/ui";
 import { useEditor, useProjectTabs, type EditorTab } from "./store";
 import {
@@ -44,12 +48,17 @@ import {
 import { CodeView } from "./CodeView";
 import { DiffView } from "./DiffView";
 import { QuickOpen } from "./QuickOpen";
-import { FindInFiles } from "./FindInFiles";
+import { VersionView } from "./VersionView";
+import { SymbolIcon, goToSymbol } from "./OutlineTimeline";
+import { symbolsAt, useOutline, useOutlineSync } from "./outline";
+import { runFile } from "@/features/terminal/sessions";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ContextMenu, copyText, type MenuState } from "./ContextMenu";
 import { FileIcon, basename, dirname } from "./fileIcons";
-import { GIT_COLOR, GIT_LETTER, scheduleGitRefresh, useGitKind, useGitStatusStore, useGitStatusSync } from "./gitStatus";
-import { languageLabel } from "./monaco";
+import { GIT_COLOR, GIT_LETTER, scheduleGitRefresh, useGitKind, useGitStatusSync } from "./gitStatus";
+import { extEnabled, goLive, useExtEnabled } from "@/features/extensions/store";
+import { canFormat, formatNow, formatPath } from "@/features/extensions/format";
+import { MarkdownPreview, isMarkdown, usePreview } from "@/features/extensions/MarkdownPreview";
 
 // ───────────────────────── helpers ─────────────────────────
 
@@ -83,6 +92,7 @@ function formatSize(n?: number) {
 
 /** Module-level so a request is consumed exactly once even if EditorArea remounts. */
 let consumedNonce = 0;
+let consumedCommand = 0;
 
 // ───────────────────────── entry ─────────────────────────
 
@@ -103,7 +113,8 @@ export function EditorArea() {
 function EditorWorkspace({ projectId }: { projectId: ID }) {
   const project = useProject(projectId);
   const { tabs, active } = useProjectTabs(projectId);
-  const searchOpen = useEditor((s) => s.searchOpen);
+  const split = useEditor((s) => s.split[projectId] ?? null);
+  const command = useEditor((s) => s.command);
   const request = useApp((s) => s.openFileRequest);
   const [pendingClose, setPendingClose] = useState<{ keys: string[]; dirty: string[] } | null>(null);
   const [closing, setClosing] = useState(false);
@@ -133,9 +144,29 @@ function EditorWorkspace({ projectId }: { projectId: ID }) {
   // ── drop buffers no tab references anymore ──
   useEffect(() => {
     const used = new Set(tabs.map((t) => t.path));
+    if (split) used.add(split);
     const known = new Set([...openBufferPaths(), ...Object.keys(useEditor.getState().buffers)]);
     for (const p of known) if (!used.has(p)) disposeBuffer(p);
-  }, [tabs]);
+  }, [tabs, split]);
+
+  // ── the right half of a split editor ──
+  useEffect(() => {
+    if (!split) return;
+    void loadBuffer(projectId, split);
+    if (tabs.length) return;
+    // nothing left on the left: the right half becomes the editor
+    useEditor.getState().open(projectId, split);
+    useEditor.getState().setSplit(projectId, null);
+  }, [projectId, split, tabs.length]);
+  const closeSplit = () => {
+    const st = useEditor.getState();
+    // unsaved text must stay reachable
+    if (split && isDirty(split) && !tabs.some((t) => t.path === split)) st.open(projectId, split);
+    st.setSplit(projectId, null);
+  };
+
+  const ready = useEditor((s) => (activeTab?.kind === "file" ? s.buffers[activeTab.path]?.status === "ready" : false));
+  useOutlineSync(activeTab?.kind === "file" ? activeTab.path : null, ready);
 
   // ── disk sync ──
   useEvent("fs.changed", (d) => {
@@ -155,8 +186,11 @@ function EditorWorkspace({ projectId }: { projectId: ID }) {
 
   // ── actions ──
   const save = useCallback(
-    async (path: string): Promise<boolean> => {
+    async (path: string, auto = false): Promise<boolean> => {
       try {
+        const buf = useEditor.getState().buffers[path];
+        // a file that does not parse is saved as it is
+        if (!auto && buf?.status === "ready" && extEnabled("prettier") && dataStore.get().settings?.formatOnSave && canFormat(path, buf.language)) await formatPath(projectId, path);
         const ok = await saveBuffer(projectId, path);
         if (ok) scheduleGitRefresh(projectId, 300);
         return ok;
@@ -167,6 +201,28 @@ function EditorWorkspace({ projectId }: { projectId: ID }) {
     },
     [projectId],
   );
+
+  // ── auto save: one second after the last edit, never over a newer file on disk ──
+  const autoSave = useExtEnabled("auto-save");
+  useEffect(() => {
+    if (!autoSave) return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const later = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        for (const [p, b] of Object.entries(useEditor.getState().buffers)) if (b.dirty && !b.saving && !b.diskChanged) void save(p, true);
+      }, 1000);
+    };
+    const pending = () => Object.values(useEditor.getState().buffers).some((b) => b.dirty && !b.diskChanged);
+    if (pending()) later();
+    const off = useEditor.subscribe((s, prev) => {
+      if (s.buffers !== prev.buffers && pending()) later();
+    });
+    return () => {
+      clearTimeout(t);
+      off();
+    };
+  }, [autoSave, save]);
 
   const saveAll = useCallback(async () => {
     const dirty = Object.entries(useEditor.getState().buffers)
@@ -183,6 +239,8 @@ function EditorWorkspace({ projectId }: { projectId: ID }) {
       const cur = useEditor.getState().projects[projectId]?.tabs ?? [];
       const drop = new Set(keys);
       const stillOpen = new Set(cur.filter((t) => !drop.has(t.key)).map((t) => t.path));
+      const half = useEditor.getState().split[projectId];
+      if (half) stillOpen.add(half);
       const dirty = [...new Set(cur.filter((t) => drop.has(t.key)).map((t) => t.path))].filter((p) => isDirty(p) && !stillOpen.has(p));
       if (!dirty.length) useEditor.getState().closeMany(projectId, keys);
       else setPendingClose({ keys, dirty });
@@ -216,6 +274,24 @@ function EditorWorkspace({ projectId }: { projectId: ID }) {
     [tabs, active, projectId],
   );
 
+  // ── requests from the menus ──
+  useEffect(() => {
+    if (!command || command.nonce <= consumedCommand || command.id === "newFile" || command.id === "newFolder") return;
+    consumedCommand = command.nonce;
+    if (command.id === "saveAll") void saveAll();
+    else if (command.id === "closeAll") requestClose(tabs.map((t) => t.key));
+    else if (!activeTab) return;
+    else if (command.id === "save") void save(activeTab.path);
+    else if (command.id === "close") requestClose([activeTab.key]);
+    else if (command.id === "split") useEditor.getState().setSplit(projectId, activeTab.path);
+    else void (async () => {
+      if (isDirty(activeTab.path) && !(await save(activeTab.path))) return;
+      if (/\.html?$/i.test(activeTab.path)) void goLive(projectId, activeTab.path);
+      else if (!runFile(projectId, activeTab.path)) toast(`HipIDE chưa biết cách chạy ${basename(activeTab.path)}. Mở terminal và chạy bằng lệnh của bạn.`);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [command]);
+
   // ── keyboard ──
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -232,9 +308,9 @@ function EditorWorkspace({ projectId }: { projectId: ID }) {
       } else if (mod && !e.shiftKey && k === "p") {
         e.preventDefault();
         st.setQuickOpen(true);
-      } else if (mod && e.shiftKey && k === "f") {
+      } else if (mod && !e.shiftKey && !e.altKey && k === "\\") {
         e.preventDefault();
-        st.setSearchOpen(true);
+        if (activeTab) st.setSplit(projectId, activeTab.path);
       } else if ((mod && k === "w") || (e.altKey && k === "w")) {
         if (activeTab) {
           e.preventDefault();
@@ -247,15 +323,10 @@ function EditorWorkspace({ projectId }: { projectId: ID }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [activeTab, save, saveAll, requestClose, cycle]);
+  }, [activeTab, save, saveAll, requestClose, cycle, projectId]);
 
   return (
     <div className="flex h-full min-h-0 w-full bg-bg">
-      {searchOpen && (
-        <div className="w-[300px] shrink-0">
-          <FindInFiles projectId={projectId} />
-        </div>
-      )}
       <div className="flex min-w-0 flex-1 flex-col">
         {tabs.length > 0 && <TabStrip projectId={projectId} tabs={tabs} active={active} rootPath={project?.rootPath} onClose={requestClose} />}
         {activeTab ? (
@@ -266,8 +337,22 @@ function EditorWorkspace({ projectId }: { projectId: ID }) {
         ) : (
           <EmptyEditor projectId={projectId} />
         )}
-        <StatusLine tab={activeTab} />
       </div>
+      {split && tabs.length > 0 && (
+        <div className="flex min-w-0 flex-1 flex-col border-l border-line">
+          <div className="flex h-9 shrink-0 items-stretch border-b border-line bg-panel">
+            <div title={split} className="relative flex min-w-0 items-center gap-1.5 border-r border-line bg-bg pl-3 pr-1.5 text-[12.5px]">
+              <FileIcon name={basename(split)} size={15} />
+              <span className="truncate">{basename(split)}</span>
+              <SplitDirty path={split} />
+              <button title="Close split" aria-label="Close split" onClick={closeSplit} className="flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-hover">
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+          <TabContent half projectId={projectId} tab={{ key: `file:${split}`, path: split, kind: "file", preview: false }} onSave={() => void save(split)} onClose={closeSplit} />
+        </div>
+      )}
       <QuickOpen projectId={projectId} />
       <ConfirmDialog
         open={!!pendingClose}
@@ -298,6 +383,10 @@ function EditorWorkspace({ projectId }: { projectId: ID }) {
       />
     </div>
   );
+}
+
+function SplitDirty({ path }: { path: string }) {
+  return useEditor((s) => s.buffers[path]?.dirty) ? <span title="Chưa lưu" className="h-2 w-2 shrink-0 rounded-full bg-fg/80" /> : null;
 }
 
 // ───────────────────────── tabs ─────────────────────────
@@ -356,10 +445,11 @@ function TabStrip({
           label: "Reveal in explorer",
           icon: <FolderTree size={13} />,
           onClick: () => {
-            useApp.getState().setRightPanel("files");
+            useApp.getState().openSide("files");
             st.revealInExplorer(tab.path);
           },
         },
+        { label: "Split right", icon: <SplitSquareHorizontal size={13} />, shortcut: "Ctrl+\\", onClick: () => st.setSplit(projectId, tab.path) },
         "sep",
         { label: "Copy path", icon: <Copy size={13} />, onClick: () => void copyText(absolutePath(rootPath, tab.path)) },
         { label: "Copy relative path", onClick: () => void copyText(tab.path) },
@@ -459,7 +549,7 @@ function Tab({
       aria-selected={active}
       data-tab-active={active}
       draggable
-      title={tab.kind === "diff" ? `${tab.path} (changes vs HEAD)` : tab.path}
+      title={tab.version ? `${tab.path} · ${tab.version.label}` : tab.kind === "diff" ? `${tab.path} (changes vs HEAD)` : tab.path}
       onMouseDown={(e) => {
         if (e.button === 1) e.preventDefault(); // no autoscroll
         if (e.button === 0) onSelect();
@@ -483,9 +573,10 @@ function Tab({
       )}
     >
       {active && <span className="absolute inset-x-0 top-0 h-[2px] bg-accent" />}
-      {tab.kind === "diff" ? <GitCompare size={13} className="shrink-0 text-accent-2" /> : <FileIcon name={name} size={13} />}
+      {tab.kind === "diff" ? <GitCompare size={13} className="shrink-0 text-accent-2" /> : tab.version ? <History size={13} className="shrink-0 text-accent-2" /> : <FileIcon name={name} size={15} />}
       <span className={cn("truncate", tab.preview && "italic", git && GIT_COLOR[git])}>{name}</span>
       {tab.kind === "diff" && <span className="shrink-0 text-[11px] text-faint">diff</span>}
+      {tab.version && <span className="truncate text-[11px] text-faint">{tab.version.label}</span>}
       {hint && <span className="shrink-0 truncate text-[11px] text-faint">{hint}</span>}
       <span className="relative ml-0.5 flex h-5 w-5 shrink-0 items-center justify-center">
         {saving ? (
@@ -519,9 +610,17 @@ function Tab({
 function Breadcrumbs({ projectId, tab, projectName, onSave }: { projectId: ID; tab: EditorTab; projectName?: string; onSave: () => void }) {
   const git = useGitKind(tab.path);
   const buf = useEditor((s) => s.buffers[tab.path]);
+  const live = useExtEnabled("live-server") && /\.html?$/i.test(tab.path);
+  const format = useExtEnabled("prettier") && buf?.status === "ready" && canFormat(tab.path, buf.language);
+  const markdown = useExtEnabled("markdown-preview") && isMarkdown(tab.path);
+  const preview = usePreview((s) => s.on);
+  const tool = "flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-hover hover:text-fg";
+  const outline = useOutline();
+  const line = useEditor((s) => s.cursor?.line ?? 0);
+  const symbols = tab.kind === "file" && outline.path === tab.path ? symbolsAt(outline.symbols, line) : [];
   const parts = tab.path.split("/");
   const reveal = (i: number) => {
-    useApp.getState().setRightPanel("files");
+    useApp.getState().openSide("files");
     useEditor.getState().revealInExplorer(parts.slice(0, i + 1).join("/"));
   };
   return (
@@ -536,19 +635,28 @@ function Breadcrumbs({ projectId, tab, projectName, onSave }: { projectId: ID; t
         {parts.map((seg, i) => {
           const last = i === parts.length - 1;
           return (
-            <span key={i} className="flex min-w-0 items-center gap-0.5">
+            <span key={i} className={cn("flex items-center gap-0.5", last ? "shrink-0" : "min-w-0")}>
               <button
                 onClick={() => reveal(i)}
                 className={cn("flex items-center gap-1 truncate rounded px-1 hover:bg-hover hover:text-fg", last && "text-fg")}
                 title="Reveal in explorer"
               >
-                {last && <FileIcon name={seg} size={12} />}
+                {last && <FileIcon name={seg} size={14} />}
                 <span className="truncate">{seg}</span>
               </button>
               {!last && <ChevronRight size={12} className="shrink-0 text-faint" />}
             </span>
           );
         })}
+        {symbols.map((s, i) => (
+          <span key={i} className="flex min-w-0 items-center gap-0.5">
+            <ChevronRight size={12} className="shrink-0 text-faint" />
+            <button onClick={() => goToSymbol(projectId, tab.path, s)} title={s.name} className="flex min-w-0 items-center gap-1 rounded px-1 hover:bg-hover hover:text-fg">
+              <SymbolIcon kind={s.kind} size={12} />
+              <span className="truncate">{s.name}</span>
+            </button>
+          </span>
+        ))}
         {tab.kind === "diff" && <span className="ml-1.5 shrink-0 rounded bg-accent-2/15 px-1.5 text-[10.5px] text-accent-2">HEAD ↔ working tree</span>}
         {git && tab.kind === "file" && (
           <span className={cn("ml-1.5 shrink-0 font-mono text-[10.5px] font-semibold", GIT_COLOR[git])} title={git}>
@@ -557,6 +665,21 @@ function Breadcrumbs({ projectId, tab, projectName, onSave }: { projectId: ID; t
         )}
       </div>
       <div className="flex shrink-0 items-center gap-0.5">
+        {tab.kind === "file" && live && (
+          <button onClick={() => void goLive(projectId, tab.path)} className={tool} title="Open with Live Server">
+            <Radio size={12} /> Live
+          </button>
+        )}
+        {tab.kind === "file" && markdown && (
+          <button aria-pressed={preview} onClick={() => usePreview.setState({ on: !preview })} className={cn(tool, preview && "bg-hover text-fg")} title="Markdown Preview">
+            <Columns2 size={12} /> Preview
+          </button>
+        )}
+        {tab.kind === "file" && format && (
+          <button onClick={() => void formatNow(projectId, tab.path)} className={tool} title="Format with Prettier (Shift+Alt+F)">
+            <Sparkles size={12} /> Format
+          </button>
+        )}
         {tab.kind === "file" && git && (
           <button
             onClick={() => useEditor.getState().open(projectId, tab.path, { kind: "diff" })}
@@ -566,8 +689,13 @@ function Breadcrumbs({ projectId, tab, projectName, onSave }: { projectId: ID; t
             <GitCompare size={12} /> Changes
           </button>
         )}
+        {tab.kind === "file" && (
+          <button onClick={() => useEditor.getState().setSplit(projectId, tab.path)} className={tool} title="Split right (Ctrl+\)" aria-label="Split right">
+            <SplitSquareHorizontal size={13} />
+          </button>
+        )}
         {buf?.dirty && (
-          <button onClick={onSave} className="flex items-center gap-1 rounded px-1.5 py-0.5 text-accent hover:bg-hover" title="Save (Ctrl+S)">
+          <button onClick={onSave} className="flex items-center gap-1 rounded px-1.5 py-0.5 text-clay hover:bg-hover" title="Save (Ctrl+S)">
             <Save size={12} /> Save
           </button>
         )}
@@ -593,9 +721,18 @@ function Bar({ tone, icon, children, actions }: { tone: "warn" | "err"; icon: Re
   );
 }
 
-function TabContent({ projectId, tab, onSave, onClose }: { projectId: ID; tab: EditorTab; onSave: () => void; onClose: () => void }) {
+function TabContent({ projectId, tab, onSave, onClose, half }: { projectId: ID; tab: EditorTab; onSave: () => void; onClose: () => void; half?: boolean }) {
+  const previewing = usePreview((s) => s.on);
+  const markdown = useExtEnabled("markdown-preview") && previewing && !half && isMarkdown(tab.path);
   const buf = useEditor((s) => s.buffers[tab.path]);
 
+  if (tab.version) {
+    return (
+      <div className="min-h-0 flex-1">
+        <VersionView key={tab.key} projectId={projectId} path={tab.path} id={tab.version.id} label={tab.version.label} />
+      </div>
+    );
+  }
   if (tab.kind === "diff") {
     return (
       <div className="min-h-0 flex-1">
@@ -629,7 +766,18 @@ function TabContent({ projectId, tab, onSave, onClose }: { projectId: ID; tab: E
       </Empty>
     );
   } else {
-    body = <CodeView projectId={projectId} path={tab.path} onSave={onSave} />;
+    body = (
+      <div className="flex h-full min-w-0">
+        <div className="min-w-0 flex-1">
+          <CodeView half={half} projectId={projectId} path={tab.path} onSave={onSave} />
+        </div>
+        {markdown && (
+          <div className="min-w-0 flex-1">
+            <MarkdownPreview path={tab.path} />
+          </div>
+        )}
+      </div>
+    );
   }
 
   return (
@@ -735,8 +883,8 @@ function EmptyEditor({ projectId }: { projectId: ID }) {
         <div className="space-y-1 text-[12.5px]">
           {[
             { label: "Go to file", keys: ["Ctrl", "P"], run: () => st().setQuickOpen(true), icon: <Search size={13} /> },
-            { label: "Find in files", keys: ["Ctrl", "Shift", "F"], run: () => st().setSearchOpen(true), icon: <Search size={13} /> },
-            { label: "Show explorer", keys: [], run: () => useApp.getState().setRightPanel("files"), icon: <FolderTree size={13} /> },
+            { label: "Find in files", keys: ["Ctrl", "Shift", "F"], run: () => st().focusSearch(), icon: <Search size={13} /> },
+            { label: "Show explorer", keys: [], run: () => useApp.getState().openSide("files"), icon: <FolderTree size={13} /> },
           ].map((a) => (
             <button key={a.label} onClick={a.run} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted hover:bg-hover hover:text-fg">
               <span className="text-faint">{a.icon}</span>
@@ -771,49 +919,3 @@ function EmptyEditor({ projectId }: { projectId: ID }) {
     </div>
   );
 }
-
-// ───────────────────────── status line ─────────────────────────
-
-function StatusLine({ tab }: { tab: EditorTab | null }) {
-  const cursor = useEditor((s) => s.cursor);
-  const buf = useEditor((s) => (tab ? s.buffers[tab.path] : undefined));
-  const dirtyCount = useEditor((s) => Object.values(s.buffers).filter((b) => b.dirty).length);
-  const branch = useGitStatusStore((s) => s.branch);
-  const showCursor = tab?.kind === "file" && buf?.status === "ready" && cursor;
-  return (
-    <div className="flex h-6 shrink-0 items-center gap-3 border-t border-line bg-panel px-3 text-[11px] text-muted">
-      {branch && (
-        <span className="flex items-center gap-1">
-          <GitBranch size={11} /> {branch}
-        </span>
-      )}
-      {dirtyCount > 0 && (
-        <span className="flex items-center gap-1 text-fg/80">
-          <span className="h-1.5 w-1.5 rounded-full bg-fg/70" /> {dirtyCount} unsaved
-        </span>
-      )}
-      {buf?.saving && (
-        <span className="flex items-center gap-1">
-          <Spinner className="h-2.5 w-2.5" /> Saving…
-        </span>
-      )}
-      <div className="ml-auto flex items-center gap-3">
-        {showCursor && (
-          <>
-            <span>
-              Ln {cursor.line}, Col {cursor.col}
-              {cursor.selected > 0 && ` (${cursor.selected} selected)`}
-            </span>
-            <span>{cursor.insertSpaces ? `Spaces: ${cursor.tabSize}` : `Tab Size: ${cursor.tabSize}`}</span>
-            <span>UTF-8</span>
-            <span>{cursor.eol}</span>
-          </>
-        )}
-        {tab?.kind === "diff" && <span>Diff vs HEAD</span>}
-        {buf && buf.status === "ready" && <span className="text-fg/80">{languageLabel(buf.language)}</span>}
-        {buf && (buf.status === "image" || buf.status === "binary") && <span>{formatSize(buf.size)}</span>}
-      </div>
-    </div>
-  );
-}
-

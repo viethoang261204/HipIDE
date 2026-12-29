@@ -21,7 +21,8 @@ const MAX_TOOL_OUTPUT = 20_000;
 
 export async function runExecTurn(ctx: AppContext, input: RunInput, onEvent: (e: ProviderEvent) => void, allowResumeRetry = true): Promise<void> {
   const opts = accountOptions(input.account);
-  const { model, effort } = parseModel(input.model, opts);
+  const { model, effort: ownEffort } = parseModel(input.model, opts);
+  const effort = input.effort ?? ownEffort;
   const resume = input.sessionKey || null;
   const prompt = buildPrompt(input, !!resume, true);
 
@@ -145,7 +146,7 @@ export async function runExecTurn(ctx: AppContext, input: RunInput, onEvent: (e:
         break;
       case "turn.completed": {
         const u = ev.usage ?? {};
-        emit({ type: "usage", usage: { inputTokens: Number(u.input_tokens ?? 0), outputTokens: Number(u.output_tokens ?? 0) } });
+        emit({ type: "usage", usage: { inputTokens: Number(u.input_tokens ?? 0), cachedTokens: Number(u.cached_input_tokens ?? 0), outputTokens: Number(u.output_tokens ?? 0) } });
         finish("end_turn");
         break;
       }

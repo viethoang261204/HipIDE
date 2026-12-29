@@ -1,99 +1,96 @@
 import { memo, useMemo, useState, type ReactNode } from "react";
-import type { ApprovalRequest, ContentPart, ID, Message } from "@hipide/shared";
-import { ChevronDown, ChevronRight, Info, MessagesSquare } from "lucide-react";
+import type { ContentPart, ID, Message } from "@hipide/shared";
+import { ChevronDown, ChevronRight, MessagesSquare } from "lucide-react";
 import { AgentAvatar, cn } from "@/components/ui";
-import { ModelIcon } from "@/components/AiIcon";
-import { useAccounts, useAgent } from "@/stores/data";
+import { useAccounts, useAgent, useDataStore } from "@/stores/data";
 import { useChatStore, useMessage } from "./store";
 import { Markdown, CopyButton } from "./Markdown";
-import { AttachmentPart, DiffPart, ImagePart, LinkPart, TaskRefPart, ThinkingPart, ToolCallPart } from "./parts";
-import { agentModel, baseToolName, fmtTime, fmtUsage, shortModel } from "./utils";
+import { AttachmentPart, ImagePart, LinkPart, TaskRefPart } from "./parts";
+import { DiffRow, LookupGroup, Row, ThinkingRow, ToolRow, isLookup, type PartOf } from "./timeline";
+import { agentModel, baseToolName, fmtTime, fmtUsage, shortModel, toolFamily } from "./utils";
 
 function plainText(m: Message): string {
   return m.parts
-    .filter((p): p is Extract<ContentPart, { type: "text" }> => p.type === "text")
+    .filter((p): p is PartOf<"text"> => p.type === "text")
     .map((p) => p.text)
     .join("\n\n")
     .trim();
 }
 
-/** board bookkeeping: the task chip and the message itself already say it */
-const QUIET_TOOLS = new Set(["claim_task", "delegate_task", "list_tasks", "list_agents", "update_task", "report_to_user"]);
+/** bookkeeping the task chip and the message itself already show */
+const QUIET_TOOLS = new Set(["claim_task", "delegate_task", "list_tasks", "list_agents", "update_task", "report_to_user", "ExitPlanMode", "ToolSearch"]);
 const isQuiet = (p: ContentPart) => p.type === "tool_call" && QUIET_TOOLS.has(baseToolName(p.tool));
 
-/** render parts, grouping consecutive attachments / task refs into one wrapping row */
-function Parts({ m, approvals, tone }: { m: Message; approvals: Map<string, ApprovalRequest>; tone: "agent" | "user" }) {
+/** the steps of an agent's turn, in order */
+function Steps({ m }: { m: Message }) {
   const out: ReactNode[] = [];
-  let lastTextIdx = -1;
-  m.parts.forEach((p, i) => p.type === "text" && (lastTextIdx = i));
-  let group: ReactNode[] = [];
-  let groupKind: string | null = null;
-  const flush = () => {
-    if (group.length) out.push(<div key={`g${out.length}`} className="my-1 flex flex-wrap gap-1.5">{group}</div>);
-    group = [];
-    groupKind = null;
-  };
+  const parts = m.parts.filter((p) => !isQuiet(p));
+  const last = parts.length - 1;
   const seenTasks = new Set<ID>();
-  m.parts.forEach((p, i) => {
-    if (isQuiet(p)) return;
-    if (p.type === "task_ref") {
-      if (seenTasks.has(p.taskId)) return;
-      seenTasks.add(p.taskId);
-    }
-    const gk = p.type === "attachment" ? "att" : p.type === "task_ref" ? "task" : null;
-    if (gk !== groupKind) flush();
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]!;
     switch (p.type) {
       case "text":
-        if (!p.text && !(m.streaming && i === lastTextIdx)) return;
-        out.push(
-          tone === "user" ? (
-            <div key={i} className="whitespace-pre-wrap break-words text-[13.5px] leading-relaxed">
-              {p.text}
-            </div>
-          ) : (
-            <div key={i}>
-              <Markdown text={p.text} streaming={m.streaming && i === lastTextIdx} />
-            </div>
-          ),
-        );
-        return;
+        if (p.text.trim() || (m.streaming && i === last)) {
+          out.push(
+            <Row key={i}>
+              <Markdown text={p.text} streaming={m.streaming && i === last} />
+            </Row>,
+          );
+        }
+        break;
       case "thinking":
-        out.push(<ThinkingPart key={i} part={p} streaming={m.streaming && i === m.parts.length - 1} />);
-        return;
-      case "tool_call":
-        out.push(<ToolCallPart key={i} part={p} approval={approvals.get(p.callId)} />);
-        return;
-      case "diff":
-        out.push(<DiffPart key={i} part={p} />);
-        return;
+        out.push(<ThinkingRow key={i} part={p} streaming={m.streaming && i === last} />);
+        break;
+      case "tool_call": {
+        let end = i;
+        while (end < parts.length && isLookup(parts[end]!)) end++;
+        if (end - i >= 3) {
+          out.push(<LookupGroup key={i} parts={parts.slice(i, end) as PartOf<"tool_call">[]} />);
+          i = end - 1;
+          break;
+        }
+        out.push(<ToolRow key={i} part={p} hasDiff={parts[i + 1]?.type === "diff"} />);
+        break;
+      }
+      case "diff": {
+        const prev = parts[i - 1];
+        out.push(<DiffRow key={i} part={p} afterEdit={prev?.type === "tool_call" && toolFamily(prev.tool) === "edit"} />);
+        break;
+      }
       case "link":
-        out.push(<LinkPart key={i} part={p} />);
-        return;
+        out.push(
+          <Row key={i}>
+            <LinkPart part={p} />
+          </Row>,
+        );
+        break;
       case "image":
-        out.push(<ImagePart key={i} part={p} />);
-        return;
+        out.push(
+          <Row key={i}>
+            <ImagePart part={p} />
+          </Row>,
+        );
+        break;
       case "attachment":
-        groupKind = "att";
-        group.push(<AttachmentPart key={i} part={p} />);
-        return;
+        out.push(
+          <Row key={i}>
+            <AttachmentPart part={p} />
+          </Row>,
+        );
+        break;
       case "task_ref":
-        groupKind = "task";
-        group.push(<TaskRefPart key={i} taskId={p.taskId} />);
-        return;
+        if (seenTasks.has(p.taskId)) break;
+        seenTasks.add(p.taskId);
+        out.push(
+          <Row key={i} tone="ok">
+            <TaskRefPart taskId={p.taskId} />
+          </Row>,
+        );
+        break;
     }
-  });
-  flush();
+  }
   return <>{out}</>;
-}
-
-function TypingDots() {
-  return (
-    <span className="inline-flex items-center gap-1 py-1.5">
-      {[0, 1, 2].map((i) => (
-        <span key={i} className="chat-pulse-dot h-1.5 w-1.5 rounded-full bg-muted" style={{ animationDelay: `${i * 0.18}s` }} />
-      ))}
-    </span>
-  );
 }
 
 function AgentName({ agentId, fallback }: { agentId: ID | null; fallback?: string }) {
@@ -109,104 +106,80 @@ function AgentName({ agentId, fallback }: { agentId: ID | null; fallback?: strin
 
 // ───────────── variants ─────────────
 
-function UserMessage({ m, approvals }: { m: Message; approvals: Map<string, ApprovalRequest> }) {
+function UserMessage({ m }: { m: Message }) {
   const text = plainText(m);
-  const other = { ...m, parts: m.parts.filter((p) => p.type !== "text") };
-  const textOnly = { ...m, parts: m.parts.filter((p) => p.type === "text") };
+  const extras = m.parts.filter((p) => p.type !== "text");
   return (
-    <div className="group flex flex-col items-end gap-1 py-1.5">
-      {other.parts.length > 0 && (
-        <div className="flex max-w-[82%] flex-col items-end">
-          <Parts m={other} approvals={approvals} tone="agent" />
+    <div className="group relative my-2 rounded-xl border border-line bg-elev px-3 py-2">
+      {extras.length > 0 && (
+        <div className="mb-1.5 flex flex-wrap gap-1.5">
+          {extras.map((p, i) => (p.type === "attachment" ? <AttachmentPart key={i} part={p} /> : p.type === "link" ? <LinkPart key={i} part={p} /> : p.type === "image" ? <ImagePart key={i} part={p} /> : null))}
         </div>
       )}
-      {text && (
-        <div className="max-w-[82%] rounded-xl bg-elev px-3.5 py-2 text-fg">
-          <Parts m={textOnly} approvals={approvals} tone="user" />
-        </div>
-      )}
-      <div className="flex h-4 items-center gap-1.5 text-[10.5px] text-faint opacity-0 transition-opacity group-hover:opacity-100">
-        {text && <CopyButton text={text} className="py-0" />}
+      {text && <div className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">{text}</div>}
+      <div className="absolute right-1.5 top-1.5 flex items-center gap-1 rounded bg-elev pl-1.5 text-[11.5px] text-faint opacity-0 focus-within:opacity-100 group-hover:opacity-100">
         <span>{fmtTime(m.createdAt)}</span>
+        {text && <CopyButton text={text} />}
       </div>
     </div>
   );
 }
 
-function AgentMessage({ m, grouped, approvals }: { m: Message; grouped: boolean; approvals: Map<string, ApprovalRequest> }) {
+function AgentMessage({ m, grouped, team }: { m: Message; grouped: boolean; team: boolean }) {
   const agent = useAgent(m.agentId);
   const accounts = useAccounts();
-  const model = agentModel(agent, accounts);
+  const runModel = useDataStore((s) => (m.runId ? s.runs[m.runId]?.model : undefined));
+  const model = runModel ?? agentModel(agent, accounts);
   const usage = fmtUsage(m.usage);
   const text = plainText(m);
-  const empty = m.parts.every((p) => isQuiet(p) || ((p.type === "text" || p.type === "thinking") && !p.text));
   return (
-    <div className={cn("group flex gap-3", grouped ? "pt-0.5 pb-1" : "pt-3 pb-1")}>
-      <div className="w-7 shrink-0">{!grouped && <AgentAvatar avatar={agent?.avatar ?? "🤖"} color={agent?.color ?? "#555"} size={28} />}</div>
-      <div className="min-w-0 flex-1">
-        {!grouped && (
-          <div className="mb-0.5 flex h-5 min-w-0 items-center gap-1.5 text-[12px]">
-            <span className="font-semibold text-fg">{agent?.name ?? "Agent"}</span>
-            {model && (
-              <span className="inline-flex items-center gap-1 rounded bg-elev px-1 font-mono text-[10px] text-muted">
-                <ModelIcon model={model} size={11} />
-                {shortModel(model)}
-              </span>
-            )}
-            {m.toAgentId && (
-              <span className="inline-flex items-center gap-1 text-[11px] text-muted">
-                → <AgentName agentId={m.toAgentId} />
-              </span>
-            )}
-            <span className="text-[11px] text-faint">{fmtTime(m.createdAt)}</span>
-            {m.streaming && <span className="chat-pulse-dot h-1.5 w-1.5 rounded-full bg-accent" />}
-            <span className="ml-auto flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-              {usage && <span className="font-mono text-[10.5px] text-faint">{usage}</span>}
-              {text && <CopyButton text={text} />}
+    <div className={cn("group", grouped ? "" : "pt-1")}>
+      {team && !grouped && (
+        <div className="mb-1 flex h-6 min-w-0 items-center gap-2 text-[13px]">
+          <AgentAvatar avatar={agent?.avatar ?? "🤖"} color={agent?.color ?? "#555"} size={20} />
+          <span className="font-semibold">{agent?.name ?? "Agent"}</span>
+          {m.toAgentId && (
+            <span className="inline-flex items-center gap-1 text-[12px] text-muted">
+              gửi <AgentName agentId={m.toAgentId} />
             </span>
-          </div>
-        )}
-        {grouped && (usage || text) && (
-          <div className="relative h-0">
-            <span className="absolute -top-0.5 right-0 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-              {usage && <span className="font-mono text-[10.5px] text-faint">{usage}</span>}
-              {text && <CopyButton text={text} />}
-            </span>
-          </div>
-        )}
-        <Parts m={m} approvals={approvals} tone="agent" />
-        {m.streaming && empty && <TypingDots />}
+          )}
+          <span className="text-[11.5px] text-faint">{fmtTime(m.createdAt)}</span>
+        </div>
+      )}
+      <div className="tl-list">
+        <Steps m={m} />
       </div>
+      {!m.streaming && (text || usage) && (
+        <div className="flex h-5 items-center gap-2 pl-5 text-[11.5px] text-faint opacity-0 focus-within:opacity-100 group-hover:opacity-100">
+          {text && <CopyButton text={text} className="-ml-1.5" />}
+          {model && <span className="truncate">{shortModel(model)}</span>}
+          {usage && <span className="truncate tabular-nums">{usage}</span>}
+          {!team && <span>{fmtTime(m.createdAt)}</span>}
+        </div>
+      )}
     </div>
   );
 }
 
-function InternalMessage({ m, approvals }: { m: Message; approvals: Map<string, ApprovalRequest> }) {
+function InternalMessage({ m }: { m: Message }) {
   const [open, setOpen] = useState(false);
   const text = plainText(m);
   const firstLine = useMemo(() => text.replace(/\s+/g, " ").slice(0, 220), [text]);
-  const tools = m.parts.filter((p) => p.type === "tool_call").length;
   return (
-    <div className="py-0.5 pl-10">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="flex w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-left text-[12px] text-muted hover:bg-hover/60"
-      >
+    <div className="py-0.5">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex w-full min-w-0 items-center gap-1.5 rounded-md py-1 text-left text-[12px] text-muted hover:text-fg">
         {open ? <ChevronDown className="h-3 w-3 shrink-0 text-faint" /> : <ChevronRight className="h-3 w-3 shrink-0 text-faint" />}
         <MessagesSquare className="h-3 w-3 shrink-0 text-faint" />
         <span className="shrink-0">
-          <AgentName agentId={m.agentId} fallback={m.role === "user" ? "You" : "System"} />
+          <AgentName agentId={m.agentId} fallback={m.role === "user" ? "Bạn" : "HipIDE"} />
         </span>
-        <span className="shrink-0 text-faint">→</span>
-        <span className="shrink-0">{m.toAgentId ? <AgentName agentId={m.toAgentId} /> : <span className="text-muted">team</span>}</span>
-        <span className={cn("min-w-0 flex-1 truncate", m.streaming && "chat-shimmer")}>{firstLine ? `: ${firstLine}` : m.streaming ? "…" : ""}</span>
-        {tools > 0 && <span className="shrink-0 text-[10.5px] text-faint">{tools} tools</span>}
-        <span className="shrink-0 text-[10.5px] text-faint">{fmtTime(m.createdAt)}</span>
+        <span className="shrink-0 text-faint">nhắn riêng</span>
+        <span className="shrink-0">{m.toAgentId ? <AgentName agentId={m.toAgentId} /> : <span className="text-muted">cả nhóm</span>}</span>
+        <span className={cn("min-w-0 flex-1 truncate", m.streaming && "chat-shimmer")}>{firstLine}</span>
       </button>
       {open && (
-        <div className="ml-5 border-l border-line pl-3">
-          <Parts m={m} approvals={approvals} tone="agent" />
+        <div className="tl-list ml-4">
+          <Steps m={m} />
         </div>
       )}
     </div>
@@ -214,21 +187,20 @@ function InternalMessage({ m, approvals }: { m: Message; approvals: Map<string, 
 }
 
 function SystemMessage({ m }: { m: Message }) {
-  const text = plainText(m);
-  const isErr = /^(error|lỗi)\b/i.test(text);
+  const text = plainText(m).replace(/^⚠️\s*/, "");
+  const bad = /^(error|lỗi)\b/i.test(text) || plainText(m).startsWith("⚠️");
   return (
-    <div className="flex py-1.5 pl-10">
-      <div className={cn("flex max-w-[85%] items-start gap-1.5 text-[12px]", isErr ? "text-err" : "text-muted")}>
-        <Info className="mt-[2px] h-3 w-3 shrink-0" />
-        <span className="whitespace-pre-wrap break-words">{text || "…"}</span>
-      </div>
+    <div className="tl-list">
+      <Row tone={bad ? "err" : "idle"}>
+        <span className={cn("whitespace-pre-wrap break-words text-[13px]", bad ? "text-err" : "text-muted")}>{text || "…"}</span>
+      </Row>
     </div>
   );
 }
 
-export const MessageRow = memo(function MessageRow({ threadId, id, prevId, approvals }: { threadId: ID; id: ID; prevId: ID | null; approvals: Map<string, ApprovalRequest> }) {
+export const MessageRow = memo(function MessageRow({ threadId, id, prevId, team }: { threadId: ID; id: ID; prevId: ID | null; team: boolean }) {
   const m = useMessage(threadId, id);
-  // grouping: same agent, public, consecutive, within 3 minutes
+  // same agent, public, consecutive, within 3 minutes
   const grouped = useChatStore((s) => {
     if (!prevId || !m || m.role !== "agent" || m.visibility !== "public") return false;
     const p = s.threads[threadId]?.byId[prevId];
@@ -237,10 +209,10 @@ export const MessageRow = memo(function MessageRow({ threadId, id, prevId, appro
   // notes from HipIDE to one agent are not part of the conversation
   if (!m || (m.role === "system" && m.visibility === "internal")) return null;
   let body: ReactNode;
-  if (m.visibility === "internal") body = <InternalMessage m={m} approvals={approvals} />;
-  else if (m.role === "user") body = <UserMessage m={m} approvals={approvals} />;
+  if (m.visibility === "internal") body = <InternalMessage m={m} />;
+  else if (m.role === "user") body = <UserMessage m={m} />;
   else if (m.role === "system") body = <SystemMessage m={m} />;
-  else body = <AgentMessage m={m} grouped={grouped} approvals={approvals} />;
+  else body = <AgentMessage m={m} grouped={grouped} team={team} />;
   return (
     <div className={cn("chat-row", !m.streaming && "chat-row-static")} data-mid={m.id}>
       {body}

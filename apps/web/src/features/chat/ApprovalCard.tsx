@@ -1,10 +1,11 @@
-import { memo, useEffect, useState } from "react";
-import type { ApprovalDecision, ApprovalRequest } from "@hipide/shared";
-import { ShieldAlert } from "lucide-react";
+/** Decisions the user has to make, docked above the composer: tool approvals and the plan. Numbered, so 1 / 2 / 3 answers. */
+import { useEffect, useState, type ReactNode } from "react";
+import type { ApprovalDecision, ApprovalRequest, ChatMode, ID } from "@hipide/shared";
 import { rpc } from "@/lib/rpc";
-import { AgentAvatar, Button, cn, toast } from "@/components/ui";
+import { updateThread } from "@/lib/actions";
+import { cn, toast } from "@/components/ui";
 import { useAgent } from "@/stores/data";
-import { prettyToolName, toPrettyJson, toolSummary } from "./utils";
+import { prettyToolName, toPrettyJson, toolFamily, toolSummary } from "./utils";
 
 const inFlight = new Set<string>();
 
@@ -20,73 +21,128 @@ export async function decide(approval: ApprovalRequest, decision: ApprovalDecisi
   }
 }
 
-export function ApprovalButtons({ approval, compact }: { approval: ApprovalRequest; compact?: boolean }) {
-  const [busy, setBusy] = useState<ApprovalDecision | null>(null);
-  const go = async (d: ApprovalDecision) => {
-    setBusy(d);
-    await decide(approval, d);
-    setBusy(null);
-  };
+interface Option {
+  label: ReactNode;
+  run: () => void;
+}
+
+/** digits work unless the user is typing something */
+function typing(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false;
+  if (t.closest(".xterm, .monaco-editor")) return true;
+  if (t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement) return t.dataset.composer === undefined || t.value !== "";
+  return t instanceof HTMLSelectElement || t.isContentEditable;
+}
+
+function Dock({ title, children, options, hint }: { title: ReactNode; children?: ReactNode; options: Option[]; hint?: ReactNode }) {
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || typing(e.target)) return;
+      const o = options[Number(e.key) - 1];
+      if (!o) return;
+      e.preventDefault();
+      o.run();
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [options]);
   return (
-    <div className="flex shrink-0 items-center gap-1">
-      <Button size="sm" variant="primary" loading={busy === "allow"} onClick={() => go("allow")} title="Allow (Alt+A)" className={cn(compact && "h-6 px-2")}>
-        Allow
-      </Button>
-      <Button size="sm" variant="secondary" loading={busy === "allow-always"} onClick={() => go("allow-always")} title="Always allow this tool (Alt+Shift+A)" className={cn(compact && "h-6 px-2")}>
-        Always
-      </Button>
-      <Button size="sm" variant="danger" loading={busy === "deny"} onClick={() => go("deny")} title="Deny (Alt+D)" className={cn(compact && "h-6 px-2")}>
-        Deny
-      </Button>
+    <div role="group" className="chat-fade-in mb-2 rounded-xl border border-clay/70 bg-panel p-3">
+      <div className="text-[13px] font-semibold">{title}</div>
+      {children}
+      <div className="mt-2.5 space-y-1">
+        {options.map((o, i) => (
+          <button
+            key={i}
+            type="button"
+            onClick={o.run}
+            className={cn("flex w-full items-center gap-2 rounded-md border px-2.5 py-1 text-left text-[13px]", i === 0 ? "border-accent bg-accent text-on-accent hover:bg-accent/90" : "border-line bg-elev hover:bg-hover")}
+          >
+            <span className={cn("w-3 shrink-0 tabular-nums", i === 0 ? "text-on-accent" : "text-faint")}>{i + 1}</span>
+            <span className="min-w-0 truncate">{o.label}</span>
+          </button>
+        ))}
+      </div>
+      {hint && <div className="mt-2 text-[12px] text-muted">{hint}</div>}
     </div>
   );
 }
 
-export const ApprovalCard = memo(function ApprovalCard({ approval, first }: { approval: ApprovalRequest; first: boolean }) {
-  const agent = useAgent(approval.agentId);
-  const [showInput, setShowInput] = useState(false);
-  const input = toPrettyJson(approval.input);
-  const summary = approval.summary || toolSummary(approval.tool, approval.input);
+export function ApprovalDock({ approvals }: { approvals: ApprovalRequest[] }) {
+  const a = approvals[0]!;
+  const agent = useAgent(a.agentId);
+  const [full, setFull] = useState(false);
+  const name = prettyToolName(a.tool);
+  const fam = toolFamily(a.tool);
+  const what = fam === "bash" ? "chạy lệnh này" : fam === "edit" ? "sửa file này" : `dùng ${name}`;
+  const summary = toolSummary(a.tool, a.input) || a.summary;
+  const input = toPrettyJson(a.input);
   return (
-    <div className="chat-fade-in rounded-xl bg-warn/10 p-3">
-      <div className="flex items-start gap-2.5">
-        <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
-            {agent && <AgentAvatar avatar={agent.avatar} color={agent.color} size={16} />}
-            <span className="font-medium text-fg">{agent?.name ?? "Agent"}</span>
-            <span className="text-muted">muốn chạy</span>
-            <code className="rounded bg-elev px-1.5 py-0.5 font-mono text-[11.5px] text-warn">{prettyToolName(approval.tool)}</code>
-          </div>
-          {summary && <div className="mt-1 break-all font-mono text-[12px] text-fg/90">{summary}</div>}
-          {input && (
-            <button type="button" className="mt-1 text-[11px] text-muted hover:text-fg" onClick={() => setShowInput((v) => !v)}>
-              {showInput ? "Ẩn input" : "Xem input"}
-            </button>
-          )}
-          {showInput && <pre className="chat-scroll mt-1 max-h-56 overflow-auto rounded-md bg-bg/60 p-2 font-mono text-[11.5px] text-muted whitespace-pre-wrap break-all">{input}</pre>}
-        </div>
-      </div>
-      <div className="mt-2.5 flex items-center justify-between gap-2">
-        <span className="text-[10.5px] text-faint">{first ? "Alt+A allow · Alt+Shift+A always · Alt+D deny" : ""}</span>
-        <ApprovalButtons approval={approval} />
-      </div>
-    </div>
+    <Dock
+      title={
+        <>
+          Cho {agent?.name ?? "agent"} {what}?
+          {approvals.length > 1 && <span className="ml-2 font-normal text-muted">còn {approvals.length - 1} yêu cầu nữa</span>}
+        </>
+      }
+      options={[
+        { label: "Cho phép", run: () => void decide(a, "allow") },
+        { label: `Cho phép, và từ giờ ${agent?.name ?? "agent này"} dùng ${name} không cần hỏi`, run: () => void decide(a, "allow-always") },
+        { label: "Không cho", run: () => void decide(a, "deny") },
+      ]}
+    >
+      <pre className="chat-scroll mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-line bg-bg px-2.5 py-1.5 font-mono text-[12px] leading-[18px]">{full ? input : summary}</pre>
+      {input && input !== summary && (
+        <button type="button" onClick={() => setFull((v) => !v)} className="mt-1 text-[12px] text-muted hover:text-fg">
+          {full ? "Xem gọn" : "Xem đầy đủ"}
+        </button>
+      )}
+    </Dock>
   );
-});
+}
 
-/** keyboard shortcuts act on the oldest pending approval */
+/** agents in plan mode write their plan under this heading (see planModePrompt on the server) */
+export const PLAN_HEADING = /^#{1,4}\s*(kế hoạch|plan)\b/im;
+
+export function PlanDock({ threadId, onGo }: { threadId: ID; onGo?: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const go = async (chatMode: ChatMode) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (!(await updateThread(threadId, { chatMode }))) return;
+      await rpc("chat.send", { threadId, text: "Duyệt kế hoạch. Làm theo đó nhé." });
+      onGo?.();
+    } catch (e) {
+      toast.error("Không gửi được", { description: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dock
+      title="Duyệt kế hoạch này?"
+      hint="Muốn đổi gì thì nhắn bên dưới, chat vẫn ở chế độ Plan."
+      options={[
+        { label: "Làm luôn, chỉ hỏi khi việc đó đáng ngại (Auto)", run: () => void go("auto") },
+        { label: "Làm, tự sửa file, hỏi trước khi chạy lệnh (Accept edits)", run: () => void go("accept-edits") },
+        { label: "Làm, hỏi trước từng bước (Manual)", run: () => void go("manual") },
+      ]}
+    />
+  );
+}
+
+/** Alt shortcuts act on the oldest pending approval, also while typing */
 export function useApprovalShortcuts(approvals: ApprovalRequest[]) {
   const first = approvals[0];
   useEffect(() => {
     if (!first) return;
     const h = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
-      const k = e.key.toLowerCase();
-      if (k === "a" || e.code === "KeyA") {
+      if (e.code === "KeyA") {
         e.preventDefault();
         void decide(first, e.shiftKey ? "allow-always" : "allow");
-      } else if (k === "d" || e.code === "KeyD") {
+      } else if (e.code === "KeyD") {
         e.preventDefault();
         void decide(first, "deny");
       }

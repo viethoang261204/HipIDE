@@ -44,7 +44,7 @@ export function TaskBoard({ threadId, compact }: { threadId: ID | null; compact?
 
   const header = (
     <div className={cn("flex items-center gap-2", compact ? "px-3 py-2" : "px-4 py-3")}>
-      {compact ? <ListTodo className="h-3.5 w-3.5 text-muted" /> : <KanbanSquare className="h-4 w-4 text-accent" />}
+      {compact ? <ListTodo className="h-3.5 w-3.5 text-muted" /> : <KanbanSquare className="h-4 w-4 text-clay" />}
       <span className={cn("font-semibold", compact ? "text-xs" : "text-sm")}>Tasks</span>
       {visible.length > 0 && (
         <span className="text-[11px] text-muted">
@@ -190,7 +190,7 @@ function Kanban({ tasks, agentMap, numberOf, onOpen, onMove }: Ctx & { onMove(t:
               onDrop={(e) => onDrop(e, c.status)}
               className={cn(
                 "flex w-64 min-w-[230px] shrink-0 flex-col rounded-xl border bg-panel/60 transition-colors",
-                over === c.status ? "border-accent/60 bg-accent/5" : "border-line",
+                over === c.status ? "border-clay/60 bg-accent/5" : "border-line",
               )}
             >
               <div className="flex items-center gap-1.5 border-b border-line px-2.5 py-2">
@@ -218,7 +218,7 @@ function Kanban({ tasks, agentMap, numberOf, onOpen, onMove }: Ctx & { onMove(t:
                   </div>
                 ))}
                 {items.length === 0 && (
-                  <div className={cn("rounded-lg border border-dashed px-2 py-4 text-center text-[11px] text-faint", over === c.status ? "border-accent/50" : "border-line")}>
+                  <div className={cn("rounded-lg border border-dashed px-2 py-4 text-center text-[11px] text-faint", over === c.status ? "border-clay/50" : "border-line")}>
                     Drop here
                   </div>
                 )}
@@ -255,7 +255,7 @@ export function TaskCard({ task, tasks, agentMap, numberOf, onOpen, dense }: { t
       <div className="flex items-start gap-1.5">
         {dense &&
           (running ? (
-            <CircleDashed className="mt-0.5 h-3 w-3 shrink-0 animate-spin text-accent [animation-duration:3s]" />
+            <CircleDashed className="mt-0.5 h-3 w-3 shrink-0 animate-spin text-clay [animation-duration:3s]" />
           ) : (
             <span className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: meta.color }} />
           ))}

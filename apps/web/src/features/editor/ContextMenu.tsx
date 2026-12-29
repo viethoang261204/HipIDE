@@ -1,4 +1,4 @@
-import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/components/ui";
 
@@ -19,8 +19,8 @@ export interface MenuState {
   items: MenuItem[];
 }
 
-/** Fixed-position context menu; closes on outside click, Escape, scroll, resize or window blur. */
-export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose: () => void }) {
+/** Fixed-position context menu; closes on outside click, Escape, scroll, resize or window blur. `owner` handles its own clicks. */
+export function ContextMenu({ menu, onClose, owner }: { menu: MenuState | null; onClose: () => void; owner?: RefObject<HTMLElement | null> }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const [sel, setSel] = useState(-1);
@@ -41,7 +41,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose
     if (!menu) return;
     const close = () => onClose();
     const down = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+      if (ref.current && !ref.current.contains(e.target as Node) && !owner?.current?.contains(e.target as Node)) onClose();
     };
     const actionable = menu.items.map((it, i) => (it !== "sep" && !it.disabled ? i : -1)).filter((i) => i >= 0);
     const key = (e: KeyboardEvent) => {
@@ -80,7 +80,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose
       window.removeEventListener("blur", close);
       window.removeEventListener("wheel", close);
     };
-  }, [menu, onClose]);
+  }, [menu, onClose, owner]);
 
   if (!menu) return null;
   return createPortal(

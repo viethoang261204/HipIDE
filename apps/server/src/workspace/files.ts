@@ -48,12 +48,12 @@ export async function readTree(root: string, rules: IgnoreRules, relPath: string
     throw new RpcError("not_found", `Directory not found: ${rel || "."}`);
   }
   if (!st.isDirectory()) throw new RpcError("not_a_directory", `Not a directory: ${rel}`);
-  // explicitly requested heavy dirs (e.g. node_modules) can be expanded
-  const insideHeavy = rel.split("/").some((s) => HEAVY_DIRS.has(s));
-  return listDir(root, rules, rel, Math.max(1, Math.min(depth || 1, 20)), insideHeavy);
+  // ignored files are listed too (greyed out by the explorer), one level at a time
+  const inside = !!rel && (rel.split("/").some((s) => HEAVY_DIRS.has(s)) || rules.isIgnoredDeep(rel, true));
+  return listDir(root, rules, rel, Math.max(1, Math.min(depth || 1, 20)), inside);
 }
 
-async function listDir(root: string, rules: IgnoreRules, rel: string, depth: number, insideHeavy: boolean): Promise<FileNode[]> {
+async function listDir(root: string, rules: IgnoreRules, rel: string, depth: number, insideIgnored: boolean): Promise<FileNode[]> {
   const abs = rel ? path.join(root, ...rel.split("/")) : root;
   let entries: fs.Dirent[];
   try {
@@ -69,17 +69,17 @@ async function listDir(root: string, rules: IgnoreRules, rel: string, depth: num
       const type = await direntType(childAbs, d);
       if (!type) return;
       const childRel = rel ? `${rel}/${d.name}` : d.name;
-      if (!insideHeavy && rules.isIgnored(childRel, type === "dir")) return;
-      if (insideHeavy && d.name === ".git") return;
-      const node: FileNode = { path: childRel, name: d.name, type };
+      if (d.name === ".git") return;
+      const ignored = insideIgnored || rules.matches(childRel, type === "dir");
+      const node: FileNode = { path: childRel, name: d.name, type, ...(ignored && { ignored }) };
       if (type === "file") {
         try {
           node.size = (await fsp.stat(childAbs)).size;
         } catch {
           /* ignore */
         }
-      } else if (depth > 1 && (insideHeavy || !HEAVY_DIRS.has(d.name))) {
-        node.children = await listDir(root, rules, childRel, depth - 1, insideHeavy);
+      } else if (depth > 1 && !ignored && !HEAVY_DIRS.has(d.name)) {
+        node.children = await listDir(root, rules, childRel, depth - 1, false);
       }
       nodes.push(node);
     }),
@@ -110,6 +110,15 @@ export function isBinary(buf: Buffer): boolean {
   }
 }
 
+/** text that is not UTF-8: Windows PowerShell writes UTF-16 (`>`) and the system code page (Add-Content). Saving turns it into UTF-8. */
+function decodeLegacy(buf: Buffer): string | null {
+  if (buf[0] === 0xff && buf[1] === 0xfe) return new TextDecoder("utf-16le").decode(buf);
+  if (buf[0] === 0xfe && buf[1] === 0xff) return new TextDecoder("utf-16be").decode(buf);
+  // control characters do not occur in text, but do in any compressed or compiled file
+  if (buf.some((b) => b < 9 || (b > 13 && b < 32 && b !== 27))) return null;
+  return new TextDecoder("windows-1252").decode(buf);
+}
+
 export async function readFileContent(root: string, relPath: string): Promise<FileContent> {
   const rel = toPosixRel(relPath);
   const abs = resolveInside(root, rel);
@@ -124,10 +133,11 @@ export async function readFileContent(root: string, relPath: string): Promise<Fi
     throw new RpcError("file_too_large", `File is too large to open (${(st.size / 1024 / 1024).toFixed(1)} MB > 5 MB): ${rel}`);
   }
   const buf = await fsp.readFile(abs);
-  const binary = isBinary(buf);
+  const legacy = isBinary(buf) ? decodeLegacy(buf) : undefined;
+  const binary = legacy === null;
   return {
     path: rel,
-    content: binary ? buf.toString("base64") : new TextDecoder("utf-8", { ignoreBOM: true }).decode(buf),
+    content: binary ? buf.toString("base64") : (legacy ?? new TextDecoder("utf-8", { ignoreBOM: true }).decode(buf)),
     encoding: binary ? "base64" : "utf8",
     mtime: Math.round(st.mtimeMs),
     language: binary ? undefined : guessLanguage(rel),
@@ -187,6 +197,23 @@ export async function renameEntry(root: string, from: string, to: string): Promi
       } else throw e;
     }
   }
+}
+
+/** Copy a file or folder; "a.ts" becomes "a copy.ts", "a copy 2.ts"… when the target exists. Returns the path used. */
+export async function copyEntry(root: string, from: string, to: string): Promise<string> {
+  const fromRel = toPosixRel(from);
+  const toRel = toPosixRel(to);
+  if (!fromRel || !toRel) throw new RpcError("invalid_path", "Cannot copy the project root");
+  const src = resolveInside(root, fromRel);
+  if (!fs.existsSync(src)) throw new RpcError("not_found", `Not found: ${fromRel}`);
+  if (toRel.startsWith(fromRel + "/")) throw new RpcError("invalid_path", "Cannot copy a folder into itself");
+  const dir = path.posix.dirname(toRel);
+  const ext = fs.statSync(src).isDirectory() ? "" : path.posix.extname(toRel);
+  const stem = path.posix.basename(toRel, ext);
+  let target = toRel;
+  for (let n = 1; fs.existsSync(resolveInside(root, target)); n++) target = path.posix.join(dir, `${stem} copy${n > 1 ? ` ${n}` : ""}${ext}`);
+  await fsp.cp(src, resolveInside(root, target), { recursive: true, errorOnExist: true, force: false });
+  return target;
 }
 
 export async function deleteEntry(root: string, relPath: string): Promise<void> {

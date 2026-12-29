@@ -7,12 +7,18 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent a
 import {
   ChevronDown,
   ChevronRight,
+  ClipboardPaste,
   Copy,
+  CopyPlus,
+  Scissors,
+  SplitSquareHorizontal,
+  SquareTerminal,
   FilePlus,
   FolderPlus,
   GitCompare,
   ListCollapse,
   Pencil,
+  Radio,
   RefreshCw,
   Search,
   Trash2,
@@ -31,9 +37,18 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { FileIcon, FolderIcon, basename, dirname } from "./fileIcons";
 import { GIT_COLOR, GIT_LETTER, scheduleGitRefresh, useGitKind, useGitStatusSync } from "./gitStatus";
 import { absolutePath, normalizePath } from "./EditorArea";
+import { extEnabled, goLive } from "@/features/extensions/store";
+import { createSession } from "@/features/terminal/sessions";
+import { SideSection } from "@/app/SideSection";
+import { useShell } from "@/app/shellStore";
+import { OutlineSection, TimelineSection } from "./OutlineTimeline";
 
 const ROOT = "";
 const INDENT = 12;
+/** file or folder waiting for Paste */
+let clip: { projectId: ID; path: string; cut: boolean } | null = null;
+const DRAG = "application/x-hipide-path";
+let consumedCommand = 0;
 const isUnder = (p: string, dir: string) => dir === ROOT || p === dir || p.startsWith(dir + "/");
 const join = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
 
@@ -117,8 +132,14 @@ function Explorer({ projectId }: { projectId: ID }) {
   dirsRef.current = dirs;
   const inflight = useRef(new Map<string, Promise<void>>());
 
-  const activeKey = useEditor((s) => s.projects[projectId]?.active ?? null);
-  const activePath = activeKey ? activeKey.replace(/^(file|diff):/, "") : null;
+  const activePath = useEditor((s) => {
+    const p = s.projects[projectId];
+    return p?.tabs.find((t) => t.key === p.active)?.path ?? null;
+  });
+  const command = useEditor((s) => s.command);
+  const [dropDir, setDropDir] = useState<string | null>(null);
+  const treeFolded = useShell((s) => !!s.folded["files"]);
+  const outlineFolded = useShell((s) => s.folded["outline"] ?? true);
   const explorerReveal = useEditor((s) => s.explorerReveal);
 
   useGitStatusSync(projectId);
@@ -352,10 +373,37 @@ function Explorer({ projectId }: { projectId: ID }) {
   const commitRename = async (node: { path: string }, name: string) => {
     const err = validateName(name);
     if (err) return toast.error(err);
-    const from = node.path;
-    const to = join(dirname(from), name.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, ""));
     setEditing(null);
-    if (to === from) return;
+    await movePath(node.path, join(dirname(node.path), name.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")));
+  };
+
+  const moveInto = async (from: string, dir: string) => {
+    const to = join(dir, basename(from));
+    if (to === from || isUnder(dir || "/", from)) return;
+    if (await movePath(from, to)) toast(`Đã chuyển ${basename(from)} vào ${dir || project?.name || "thư mục gốc"}`, { action: { label: "Hoàn tác", onClick: () => void movePath(to, from) } });
+  };
+
+  const copyInto = async (from: string, dir: string) => {
+    try {
+      const { path } = await rpc("fs.copy", { projectId, from, to: join(dir, basename(from)) });
+      if (dir) toggle(dir, true);
+      await loadDir(dir);
+      setSelected(path);
+      scheduleGitRefresh(projectId);
+    } catch (e) {
+      toast.error("Copy failed", { description: errMsg(e) });
+    }
+  };
+  const paste = (node: FileNode | null) => {
+    if (!clip || clip.projectId !== projectId) return;
+    const dir = node ? (node.type === "dir" ? node.path : dirname(node.path)) : ROOT;
+    if (!clip.cut) return void copyInto(clip.path, dir);
+    void moveInto(clip.path, dir);
+    clip = null;
+  };
+
+  const movePath = async (from: string, to: string): Promise<boolean> => {
+    if (to === from) return false;
     try {
       await rpc("fs.rename", { projectId, from, to });
       renameBuffers(projectId, from, to);
@@ -370,8 +418,10 @@ function Explorer({ projectId }: { projectId: ID }) {
       if (dirname(to) !== dirname(from) && dirname(to) in dirsRef.current) await loadDir(dirname(to));
       setSelected(to);
       scheduleGitRefresh(projectId);
+      return true;
     } catch (e) {
       toast.error("Rename failed", { description: errMsg(e) });
+      return false;
     }
   };
 
@@ -401,6 +451,27 @@ function Explorer({ projectId }: { projectId: ID }) {
 
   const collapseAll = () => setExpanded(new Set());
 
+  // "New file" from the menu bar
+  useEffect(() => {
+    if (!command || command.nonce <= consumedCommand || (command.id !== "newFile" && command.id !== "newFolder")) return;
+    consumedCommand = command.nonce;
+    useShell.getState().setFold("files", false);
+    startNew(command.id === "newFile" ? "file" : "dir", selectedNode(nodeRows, selected));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [command]);
+
+  const openTerminal = (path: string) => {
+    useApp.getState().openPanel("terminal");
+    createSession(projectId, { cwd: path });
+  };
+  const openBeside = (path: string) => {
+    useApp.getState().setView("editor");
+    const tabs = useEditor.getState().projects[projectId]?.tabs.length;
+    if (tabs) useEditor.getState().setSplit(projectId, path);
+    else openFile(path, true);
+  };
+  const revealOnDisk = (path: string) => void rpc("fs.reveal", { projectId, path }).catch((e) => toast.error("Không mở được", { description: errMsg(e) }));
+
   const nodeMenu = (node: FileNode | null, x: number, y: number) => {
     const items: MenuItem[] = [
       { label: "New file…", icon: <FilePlus size={13} />, onClick: () => startNew("file", node) },
@@ -412,10 +483,20 @@ function Explorer({ projectId }: { projectId: ID }) {
         ...(node.type === "file"
           ? ([
               { label: "Open", onClick: () => openFile(node.path, true) },
+              { label: "Open to the side", icon: <SplitSquareHorizontal size={13} />, onClick: () => openBeside(node.path) },
+              ...(/\.html?$/i.test(node.path) && extEnabled("live-server") ? [{ label: "Open with Live Server", icon: <Radio size={13} />, onClick: () => void goLive(projectId, node.path) }] : []),
               { label: "Open changes", icon: <GitCompare size={13} />, onClick: () => useApp.getState().openFile(node.path, { diff: true }) },
               "sep",
             ] as MenuItem[])
-          : []),
+          : [{ label: "Find in folder…", icon: <Search size={13} />, onClick: () => useEditor.getState().focusSearch(`${node.path}/**`) }]),
+        { label: "Open in terminal", icon: <SquareTerminal size={13} />, onClick: () => openTerminal(node.path) },
+        { label: "Reveal in File Explorer", icon: <FolderOpen size={13} />, onClick: () => revealOnDisk(node.path) },
+        "sep",
+        { label: "Cut", icon: <Scissors size={13} />, shortcut: "Ctrl+X", onClick: () => (clip = { projectId, path: node.path, cut: true }) },
+        { label: "Copy", icon: <Copy size={13} />, shortcut: "Ctrl+C", onClick: () => (clip = { projectId, path: node.path, cut: false }) },
+        { label: "Paste", icon: <ClipboardPaste size={13} />, shortcut: "Ctrl+V", disabled: clip?.projectId !== projectId, onClick: () => paste(node) },
+        { label: "Duplicate", icon: <CopyPlus size={13} />, onClick: () => void copyInto(node.path, dirname(node.path)) },
+        "sep",
         { label: "Rename…", icon: <Pencil size={13} />, shortcut: "F2", onClick: () => setEditing({ mode: "rename", path: node.path, type: node.type }) },
         { label: "Delete", icon: <Trash2 size={13} />, shortcut: "Del", danger: true, onClick: () => setToDelete(node) },
         "sep",
@@ -424,6 +505,10 @@ function Explorer({ projectId }: { projectId: ID }) {
       );
     } else {
       items.push(
+        "sep",
+        { label: "Paste", icon: <ClipboardPaste size={13} />, shortcut: "Ctrl+V", disabled: clip?.projectId !== projectId, onClick: () => paste(null) },
+        { label: "Open in terminal", icon: <SquareTerminal size={13} />, onClick: () => openTerminal("") },
+        { label: "Reveal in File Explorer", icon: <FolderOpen size={13} />, onClick: () => revealOnDisk("") },
         "sep",
         { label: "Refresh", icon: <RefreshCw size={13} />, onClick: () => void refreshAll() },
         { label: "Collapse all", icon: <ListCollapse size={13} />, onClick: collapseAll },
@@ -500,19 +585,42 @@ function Explorer({ projectId }: { projectId: ID }) {
           e.preventDefault();
           setFilterOpen(true);
           setTimeout(() => filterRef.current?.focus(), 0);
+        } else if (e.ctrlKey || e.metaKey) {
+          const k = e.key.toLowerCase();
+          if ((k === "c" || k === "x") && cur) clip = { projectId, path: cur.node.path, cut: k === "x" };
+          else if (k === "v") paste(cur?.node ?? null);
+          else break;
+          e.preventDefault();
         }
     }
   };
+
+  /** handlers that let a row (or the empty space, dir = "") take a dragged file */
+  const dropOn = (dir: string) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes(DRAG)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = e.ctrlKey ? "copy" : "move";
+      setDropDir(dir);
+    },
+    onDrop: (e: React.DragEvent) => {
+      const from = e.dataTransfer.getData(DRAG);
+      setDropDir(null);
+      if (!from) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.ctrlKey) void copyInto(from, dir);
+      else void moveInto(from, dir);
+    },
+  });
 
   const deleteDirtyCount = toDelete ? Object.keys(useEditor.getState().buffers).filter((p) => isUnder(p, toDelete.path) && isDirty(p)).length : 0;
   const rootLoaded = ROOT in dirs;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel text-[12.5px]">
-      <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-line pl-3 pr-1.5">
-        <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-muted" title={project?.rootPath}>
-          {project?.name ?? "Explorer"}
-        </span>
+      <SideSection id="files" title={project?.name ?? "Explorer"} grow extra={<div className="flex items-center gap-0.5">
         <IconBtn title="New file" onClick={() => startNew("file", selectedNode(nodeRows, selected))}>
           <FilePlus size={14} />
         </IconBtn>
@@ -536,11 +644,11 @@ function Explorer({ projectId }: { projectId: ID }) {
         <IconBtn title="Collapse all" onClick={collapseAll}>
           <ListCollapse size={14} />
         </IconBtn>
-      </div>
+      </div>}>
 
       {filterOpen && (
         <div className="shrink-0 border-b border-line p-1.5">
-          <div className="flex items-center rounded-md bg-elev focus-within:border-accent">
+          <div className="flex items-center rounded-md bg-elev focus-within:border-clay">
             <Search size={12} className="ml-2 shrink-0 text-faint" />
             <input
               ref={filterRef}
@@ -592,7 +700,10 @@ function Explorer({ projectId }: { projectId: ID }) {
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) setSelected(null);
         }}
-        className="min-h-0 flex-1 overflow-auto py-1 outline-none"
+        {...dropOn(ROOT)}
+        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDropDir(null)}
+        onDragEnd={() => setDropDir(null)}
+        className={cn("min-h-0 flex-1 overflow-auto py-1 outline-none", dropDir === ROOT && "bg-accent-2/10")}
       >
         {rootError ? (
           <Empty icon={<FolderOpen size={22} />} title="Couldn't read the project folder">
@@ -645,6 +756,8 @@ function Explorer({ projectId }: { projectId: ID }) {
                 selected={selected === r.node.path}
                 active={activePath === r.node.path}
                 highlight={filterTree ? filter.trim() : ""}
+                drop={dropOn(r.node.type === "dir" ? r.node.path : dirname(r.node.path))}
+                dropping={dropDir !== null && dropDir !== ROOT && isUnder(r.node.path, dropDir)}
                 onClick={() => {
                   setSelected(r.node.path);
                   if (r.node.type === "dir") {
@@ -662,6 +775,9 @@ function Explorer({ projectId }: { projectId: ID }) {
           )
         )}
       </div>
+      </SideSection>
+      <OutlineSection projectId={projectId} grow={treeFolded} />
+      <TimelineSection projectId={projectId} grow={treeFolded && outlineFolded} />
 
       <ContextMenu menu={menu} onClose={() => setMenu(null)} />
       <ConfirmDialog
@@ -699,7 +815,7 @@ function IconBtn({ title, onClick, children, active }: { title: string; onClick:
     <button
       title={title}
       onClick={onClick}
-      className={cn("flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-hover hover:text-fg", active && "bg-accent/20 text-accent")}
+      className={cn("flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-hover hover:text-fg", active && "bg-accent/20 text-clay")}
     >
       {children}
     </button>
@@ -713,7 +829,7 @@ function Highlighted({ text, q }: { text: string; q: string }) {
   return (
     <>
       {text.slice(0, i)}
-      <span className="font-semibold text-accent">{text.slice(i, i + q.length)}</span>
+      <span className="font-semibold text-clay">{text.slice(i, i + q.length)}</span>
       {text.slice(i + q.length)}
     </>
   );
@@ -727,6 +843,8 @@ function TreeRow({
   selected,
   active,
   highlight,
+  drop,
+  dropping,
   onClick,
   onDoubleClick,
   onContextMenu,
@@ -738,6 +856,8 @@ function TreeRow({
   selected: boolean;
   active: boolean;
   highlight: string;
+  drop: { onDragOver: (e: React.DragEvent) => void; onDrop: (e: React.DragEvent) => void };
+  dropping: boolean;
   onClick: () => void;
   onDoubleClick: () => void;
   onContextMenu: (e: React.MouseEvent) => void;
@@ -750,6 +870,13 @@ function TreeRow({
       aria-expanded={isDir ? expanded : undefined}
       aria-selected={selected}
       data-path={node.path}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData(DRAG, node.path);
+        e.dataTransfer.setData("text/plain", node.path);
+        e.dataTransfer.effectAllowed = "copyMove";
+      }}
+      {...drop}
       title={node.path}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
@@ -757,8 +884,10 @@ function TreeRow({
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
       className={cn(
         "relative flex h-[22px] cursor-pointer select-none items-center gap-1 pr-2",
-        active ? "bg-accent/15 text-fg" : "text-fg/85 hover:bg-hover",
-        selected && "outline outline-1 -outline-offset-1 outline-accent/60",
+        active ? "bg-hover text-fg" : "text-fg/85 hover:bg-hover/60",
+        dropping && "bg-accent-2/10",
+        node.ignored && "opacity-60",
+        selected && !active && "outline outline-1 -outline-offset-1 outline-accent/60",
       )}
       style={{ paddingLeft: 6 + depth * INDENT }}
     >
@@ -769,7 +898,7 @@ function TreeRow({
       <span className="flex w-4 shrink-0 items-center justify-center text-faint">
         {isDir ? loading ? <Spinner className="h-2.5 w-2.5" /> : expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} /> : null}
       </span>
-      {isDir ? <FolderIcon name={node.name} open={expanded} size={14} /> : <FileIcon name={node.name} size={14} />}
+      {isDir ? <FolderIcon name={node.name} open={expanded} /> : <FileIcon name={node.name} />}
       <span className={cn("min-w-0 flex-1 truncate", git && GIT_COLOR[git], git === "deleted" && "line-through")}>
         <Highlighted text={node.name} q={highlight} />
       </span>
@@ -819,7 +948,7 @@ function InlineInput({
   return (
     <div className="relative flex h-[22px] items-center gap-1 pr-2" style={{ paddingLeft: 6 + depth * INDENT }}>
       <span className="w-4 shrink-0" />
-      {type === "dir" ? <FolderIcon name={value} size={14} /> : <FileIcon name={value || "file"} size={14} />}
+      {type === "dir" ? <FolderIcon name={value} /> : <FileIcon name={value || "file"} />}
       <input
         ref={ref}
         value={value}
@@ -839,7 +968,7 @@ function InlineInput({
         placeholder={type === "dir" ? "folder name" : "file name (a/b.ts creates folders)"}
         className={cn(
           "h-[20px] min-w-0 flex-1 rounded-sm border bg-elev px-1 text-[12.5px] text-fg outline-none placeholder:text-faint",
-          err ? "border-err" : "border-accent",
+          err ? "border-err" : "border-clay",
         )}
       />
       {err && <div className="absolute left-8 right-2 top-[22px] z-10 rounded-b border border-err bg-panel px-1.5 py-0.5 text-[11px] text-err">{err}</div>}

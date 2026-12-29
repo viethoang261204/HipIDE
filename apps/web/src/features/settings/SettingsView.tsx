@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Bot, KeyRound, Plug, Settings2, X } from "lucide-react";
+import { Bot, ChartColumn, KeyRound, Plug, Settings2, X } from "lucide-react";
 import { useApp, type SettingsTab } from "@/stores/app";
 import { useAccounts, useConnectors } from "@/stores/data";
 import { AgentsManager } from "@/features/agents/AgentsManager";
@@ -7,9 +7,11 @@ import { Button, cn } from "@/components/ui";
 import { AccountsTab } from "./AccountsTab";
 import { ConnectorsTab } from "./ConnectorsTab";
 import { GeneralTab } from "./GeneralTab";
+import { UsageTab } from "./UsageTab";
 
 const TABS: Array<{ id: SettingsTab; label: string; desc: string; icon: ReactNode }> = [
   { id: "accounts", label: "Accounts", desc: "AI providers & subscriptions", icon: <KeyRound className="h-4 w-4" /> },
+  { id: "usage", label: "Usage", desc: "Token, giá, hạn mức gói", icon: <ChartColumn className="h-4 w-4" /> },
   { id: "connectors", label: "Connectors", desc: "Google, GitHub, MCP", icon: <Plug className="h-4 w-4" /> },
   { id: "agents", label: "Agents", desc: "Team members", icon: <Bot className="h-4 w-4" /> },
   { id: "general", label: "General", desc: "Theme, parallelism", icon: <Settings2 className="h-4 w-4" /> },
@@ -43,7 +45,7 @@ export function SettingsView() {
                 tab === t.id ? "bg-hover text-fg" : "text-muted hover:bg-hover/60 hover:text-fg",
               )}
             >
-              <span className={cn(tab === t.id ? "text-accent" : "text-faint group-hover:text-muted")}>{t.icon}</span>
+              <span className={cn(tab === t.id ? "text-clay" : "text-faint group-hover:text-muted")}>{t.icon}</span>
               <span className="min-w-0 flex-1">
                 <span className="block text-[13px] font-medium">{t.label}</span>
                 <span className="block truncate text-[10px] text-faint">{t.desc}</span>
@@ -57,7 +59,7 @@ export function SettingsView() {
       </nav>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-6">
-          <span className="text-accent">{current.icon}</span>
+          <span className="text-clay">{current.icon}</span>
           <h1 className="text-sm font-semibold">{current.label}</h1>
           <span className="text-xs text-faint">{current.desc}</span>
           <span className="flex-1" />
@@ -68,6 +70,7 @@ export function SettingsView() {
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className={cn("mx-auto px-6 py-5", tab === "agents" ? "max-w-6xl" : "max-w-4xl")}>
             {tab === "accounts" && <AccountsTab />}
+            {tab === "usage" && <UsageTab />}
             {tab === "connectors" && <ConnectorsTab />}
             {tab === "agents" && <AgentsManager />}
             {tab === "general" && <GeneralTab />}

@@ -168,7 +168,7 @@ function SubscriptionStep({ kind, setKind, onFlow, onDone }: { kind: ProviderKin
             }}
             className={cn(
               "flex flex-col items-start gap-1.5 rounded-xl border p-3 text-left transition-colors",
-              kind === s.kind ? "border-accent bg-accent/10" : "border-transparent bg-elev hover:bg-hover",
+              kind === s.kind ? "border-clay bg-accent/10" : "border-transparent bg-elev hover:bg-hover",
             )}
           >
             <ProviderLogo kind={s.kind} size={28} />
@@ -188,9 +188,9 @@ function SubscriptionStep({ kind, setKind, onFlow, onDone }: { kind: ProviderKin
         <button
           onClick={startLogin}
           disabled={!!busy}
-          className="flex w-full items-center gap-3 rounded-xl border border-accent/50 bg-accent/10 p-3 text-left transition-colors hover:bg-accent/20 disabled:opacity-60"
+          className="flex w-full items-center gap-3 rounded-xl border border-clay/50 bg-accent/10 p-3 text-left transition-colors hover:bg-accent/20 disabled:opacity-60"
         >
-          {busy === "login" ? <Spinner className="text-accent" /> : <ExternalLink className="h-4 w-4 text-accent" />}
+          {busy === "login" ? <Spinner className="text-clay" /> : <ExternalLink className="h-4 w-4 text-clay" />}
           <div className="flex-1">
             <div className="text-[13px] font-semibold text-fg">Đăng nhập tài khoản mới</div>
             <div className="text-[11px] text-muted">Mở trang đăng nhập chính thức. Mỗi account có thư mục cấu hình riêng → dùng được nhiều tài khoản cùng lúc.</div>
@@ -288,7 +288,7 @@ function LoginStep({ initial, onDone }: { initial: LoginFlow; onDone: () => void
           <div className="flex items-center gap-1.5 text-xs">
             {flow.status === "pending" && (
               <>
-                <Spinner className="h-3 w-3 text-accent" /> <span className="text-muted">Đang chờ đăng nhập…</span>
+                <Spinner className="h-3 w-3 text-clay" /> <span className="text-muted">Đang chờ đăng nhập…</span>
               </>
             )}
             {flow.status === "success" && (
@@ -320,7 +320,7 @@ function LoginStep({ initial, onDone }: { initial: LoginFlow; onDone: () => void
       )}
 
       {flow.code && (
-        <div className="rounded-xl border border-accent/40 bg-accent/5 p-3 text-center">
+        <div className="rounded-xl border border-clay/40 bg-accent/5 p-3 text-center">
           <div className="mb-1 text-[11px] text-muted">Device code</div>
           <div className="flex items-center justify-center gap-2">
             <span className="select-all font-mono text-2xl font-bold tracking-[0.2em] text-fg">{flow.code}</span>
@@ -430,7 +430,7 @@ function ApiKeyStep({ onDone }: { onDone: () => void }) {
           <button
             key={k}
             onClick={() => setKind(k)}
-            className={cn("flex items-center gap-2 rounded-xl border p-2.5 text-left transition-colors", kind === k ? "border-accent bg-accent/10" : "border-transparent bg-elev hover:bg-hover")}
+            className={cn("flex items-center gap-2 rounded-xl border p-2.5 text-left transition-colors", kind === k ? "border-clay bg-accent/10" : "border-transparent bg-elev hover:bg-hover")}
           >
             <ProviderLogo kind={k} size={26} />
             <div className="min-w-0">
@@ -449,7 +449,7 @@ function ApiKeyStep({ onDone }: { onDone: () => void }) {
               <button
                 key={p.id}
                 onClick={() => setPreset(p.id)}
-                className={cn("inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors", preset === p.id ? "border-accent bg-accent/15 text-fg" : "border-transparent bg-elev text-muted hover:text-fg")}
+                className={cn("inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors", preset === p.id ? "border-clay bg-accent/15 text-fg" : "border-transparent bg-elev text-muted hover:text-fg")}
               >
                 <ModelIcon model={p.name} size={13} />
                 {p.name}

@@ -7,7 +7,7 @@
  *  - frameless-ish window loading the server URL, external links → default browser (OAuth)
  *  - tray icon (Show / Quit), server is killed on quit
  */
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, shell, Tray, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, shell, Tray, type MenuItemConstructorOptions } from "electron";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync, type WriteStream } from "node:fs";
 import net from "node:net";
@@ -142,7 +142,7 @@ async function waitHealthy(url: string, timeoutMs: number): Promise<boolean> {
 function splashHtml(status: string) {
   const logo = readFileSync(path.join(assetsDir, "logo-mark.png")).toString("base64");
   return `<!doctype html><html><head><meta charset="utf-8"><style>
-  html,body{margin:0;height:100%;background:#191a1d;color:#e4e5e8;font-family:"Segoe UI",system-ui,sans-serif;-webkit-app-region:drag;user-select:none}
+  html,body{margin:0;height:100%;background:#1f1f1f;color:#e4e5e8;font-family:"Segoe UI",system-ui,sans-serif;-webkit-app-region:drag;user-select:none}
   .w{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px}
   img{width:190px}
   .s{font-size:12px;color:#a0a3ab;min-height:16px;text-align:center;max-width:320px}
@@ -158,7 +158,7 @@ function showSplash(status: string) {
     movable: true,
     show: false,
     center: true,
-    backgroundColor: "#191a1d",
+    backgroundColor: "#1f1f1f",
     icon: path.join(assetsDir, "icon.png"),
     webPreferences: { sandbox: true, contextIsolation: true },
   });
@@ -333,18 +333,20 @@ function createMainWindow(url: string) {
     minHeight: 560,
     show: false,
     title: "HipIDE",
-    backgroundColor: "#191a1d",
+    backgroundColor: "#1f1f1f",
     icon: path.join(assetsDir, "icon.png"),
     titleBarStyle: "hidden",
     ...(isMac
       ? { trafficLightPosition: { x: 12, y: 12 } }
-      : { titleBarOverlay: { color: "#191a1d", symbolColor: "#8b93a7", height: 36 } }),
+      : { titleBarOverlay: { color: "#181818", symbolColor: "#cccccc", height: 34 } }),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
       spellcheck: false,
+      // keep timers running while hidden in the tray, so "done" notifications arrive on time
+      backgroundThrottling: false,
     },
   });
   if (b?.maximized) mainWindow.maximize();
@@ -353,7 +355,7 @@ function createMainWindow(url: string) {
   wc.setWindowOpenHandler(({ url: target }) => {
     if (isInternal(target)) {
       // attachments / internal pages: open as a child window
-      return { action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, backgroundColor: "#191a1d" } };
+      return { action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, backgroundColor: "#1f1f1f" } };
     }
     openExternal(target);
     return { action: "deny" };
@@ -389,6 +391,7 @@ function createMainWindow(url: string) {
     const nb = maximized ? (readPrefs().bounds ?? mainWindow.getNormalBounds()) : mainWindow.getBounds();
     writePrefs({ bounds: { ...nb, maximized } });
   };
+  mainWindow.on("focus", () => mainWindow?.flashFrame(false));
   mainWindow.on("resized", saveBounds);
   mainWindow.on("moved", saveBounds);
   mainWindow.on("maximize", saveBounds);
@@ -465,10 +468,26 @@ ipcMain.handle("hipide:pickFolder", async () => {
   const res = await dialog.showOpenDialog(mainWindow ?? (undefined as unknown as BrowserWindow), { properties: ["openDirectory", "createDirectory"] });
   return res.canceled ? null : (res.filePaths[0] ?? null);
 });
+// kept until closed, otherwise the click handler is garbage collected with the notification
+const notifications = new Set<Notification>();
+ipcMain.handle("hipide:notify", (_e, n: { title?: unknown; body?: unknown; threadId?: unknown; silent?: unknown }) => {
+  if (!Notification.isSupported()) return;
+  const note = new Notification({ title: String(n.title ?? "HipIDE").slice(0, 200), body: n.body ? String(n.body).slice(0, 400) : undefined, silent: !!n.silent, icon: path.join(assetsDir, "icon.png") });
+  const threadId = typeof n.threadId === "string" ? n.threadId : null;
+  notifications.add(note);
+  note.on("click", () => {
+    notifications.delete(note);
+    showMain();
+    if (threadId) mainWindow?.webContents.send("hipide:openThread", threadId);
+  });
+  note.on("close", () => notifications.delete(note));
+  note.show();
+  if (mainWindow && !mainWindow.isFocused()) mainWindow.flashFrame(true);
+});
 ipcMain.handle("hipide:setTitleBarTheme", (_e, theme: { color?: string; symbolColor?: string }) => {
   if (!mainWindow || isMac) return;
   try {
-    mainWindow.setTitleBarOverlay({ color: theme.color ?? "#191a1d", symbolColor: theme.symbolColor ?? "#8b93a7", height: 36 });
+    mainWindow.setTitleBarOverlay({ color: theme.color ?? "#181818", symbolColor: theme.symbolColor ?? "#cccccc", height: 34 });
   } catch {
     /* overlay not enabled */
   }

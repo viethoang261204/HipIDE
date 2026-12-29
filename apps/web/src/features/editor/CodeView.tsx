@@ -3,8 +3,10 @@ import type { ID } from "@hipide/shared";
 import { monaco, setupMonaco, currentTheme } from "./monaco";
 import { getModel, getViewState, setViewState } from "./buffers";
 import { useEditor, tabKey } from "./store";
+import { visit } from "./nav";
+import { attachEditorExtensions } from "@/features/extensions/editor";
 
-/** The editor instance currently on screen (for toolbar actions like Format). */
+/** The editor used last (for menus and toolbar actions like Format). */
 export let activeCodeEditor: monaco.editor.IStandaloneCodeEditor | null = null;
 
 export const EDITOR_OPTIONS: monaco.editor.IStandaloneEditorConstructionOptions = {
@@ -41,30 +43,39 @@ export function revealRange(ed: monaco.editor.ICodeEditor, line: number, col?: n
   ed.focus();
 }
 
-export function CodeView({ projectId, path, onSave }: { projectId: ID; path: string; onSave: () => void }) {
+/** `half`: the right side of a split editor, which leaves jumps and the saved scroll position to the left one */
+export function CodeView({ projectId, path, onSave, half = false }: { projectId: ID; path: string; onSave: () => void; half?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const edRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const saveRef = useRef(onSave);
   saveRef.current = onSave;
   const pathRef = useRef<string | null>(null);
   const reveal = useEditor((s) => s.reveal);
+  const prefs = useEditor((s) => s.prefs);
+  const prose = useEditor((s) => /^(markdown|plaintext)$/.test(s.buffers[path]?.language ?? ""));
+  const look = { wordWrap: (prefs.wrap ?? prose) ? ("on" as const) : ("off" as const), minimap: { ...EDITOR_OPTIONS.minimap, enabled: prefs.minimap }, fontSize: prefs.fontSize, lineHeight: Math.round(prefs.fontSize * 1.54) };
+  const lookRef = useRef(look);
+  lookRef.current = look;
 
   // create once
   useEffect(() => {
     setupMonaco();
     if (!host.current) return;
-    const ed = monaco.editor.create(host.current, { ...EDITOR_OPTIONS, model: null, theme: currentTheme() });
+    const ed = monaco.editor.create(host.current, { ...EDITOR_OPTIONS, ...lookRef.current, model: null, theme: currentTheme() });
     edRef.current = ed;
     activeCodeEditor = ed;
-    ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveRef.current());
+    // an action belongs to one editor, a command to the editor created last
+    ed.addAction({ id: "hipide.save", label: "Save", keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS], run: () => saveRef.current() });
     // Let the app-level shortcuts through even when Monaco has focus.
     ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyP, () => useEditor.getState().setQuickOpen(true));
-    ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyF, () => useEditor.getState().setSearchOpen(true));
+    ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyF, () => useEditor.getState().focusSearch());
 
     const updateCursor = () => {
       const m = ed.getModel();
       const pos = ed.getPosition();
       if (!m || !pos) return;
+      if (activeCodeEditor !== ed) return;
+      if (pathRef.current) visit({ projectId, path: pathRef.current, line: pos.lineNumber });
       const sels = ed.getSelections() ?? [];
       const selected = sels.reduce((n, s) => n + m.getValueLengthInRange(s), 0);
       const opts = m.getOptions();
@@ -79,33 +90,45 @@ export function CodeView({ projectId, path, onSave }: { projectId: ID; path: str
     };
     const d1 = ed.onDidChangeCursorSelection(updateCursor);
     const d2 = ed.onDidChangeModel(updateCursor);
+    const d4 = ed.onDidFocusEditorWidget(() => {
+      activeCodeEditor = ed;
+      updateCursor();
+    });
     // Double-click / edit pins a preview tab
     const d3 = ed.onMouseDown((e) => {
-      if (e.event.detail >= 2 && pathRef.current) useEditor.getState().pin(projectId, tabKey("file", pathRef.current));
+      if (!half && e.event.detail >= 2 && pathRef.current) useEditor.getState().pin(projectId, tabKey("file", pathRef.current));
     });
+    const detach = attachEditorExtensions(ed, projectId, () => pathRef.current);
     return () => {
-      if (pathRef.current) setViewState(pathRef.current, ed.saveViewState());
+      detach();
+      if (pathRef.current && !half) setViewState(pathRef.current, ed.saveViewState());
       d1.dispose();
       d2.dispose();
       d3.dispose();
+      d4.dispose();
       ed.setModel(null);
       ed.dispose();
-      if (activeCodeEditor === ed) activeCodeEditor = null;
       edRef.current = null;
+      if (activeCodeEditor !== ed) return;
+      activeCodeEditor = null;
       useEditor.getState().setCursor(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
+  useEffect(() => {
+    edRef.current?.updateOptions(lookRef.current);
+  }, [prefs, prose]);
+
   // swap model on path change
   useEffect(() => {
     const ed = edRef.current;
     if (!ed) return;
-    if (pathRef.current && pathRef.current !== path) setViewState(pathRef.current, ed.saveViewState());
+    if (!half && pathRef.current && pathRef.current !== path) setViewState(pathRef.current, ed.saveViewState());
     const model = getModel(path) ?? null;
-    if (ed.getModel() !== model) ed.setModel(model);
     pathRef.current = path;
-    const vs = getViewState(path);
+    if (ed.getModel() !== model) ed.setModel(model);
+    const vs = half ? null : getViewState(path);
     if (vs) ed.restoreViewState(vs);
     activeCodeEditor = ed;
     ed.focus();
@@ -114,7 +137,7 @@ export function CodeView({ projectId, path, onSave }: { projectId: ID; path: str
   // go-to-line requests
   useEffect(() => {
     const ed = edRef.current;
-    if (!ed || !reveal || reveal.key !== tabKey("file", path)) return;
+    if (half || !ed || !reveal || reveal.key !== tabKey("file", path)) return;
     if (!ed.getModel()) return;
     // defer so a fresh model has laid out
     const id = requestAnimationFrame(() => {

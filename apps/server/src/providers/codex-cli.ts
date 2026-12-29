@@ -9,7 +9,7 @@
  * New logins get <dataDir>/accounts/<id>/codex. Other options: binPath, reasoningEffort, loginMethod ("device"),
  * keepApiKeyEnv, transport ("exec" forces the fallback).
  */
-import type { ModelInfo } from "@hipide/shared";
+import type { LimitWindow, ModelInfo } from "@hipide/shared";
 import type { AppContext } from "../core/context.ts";
 import type { AccountWithSecret, Provider } from "./types.ts";
 import { runExecTurn } from "./codex/exec.ts";
@@ -103,6 +103,21 @@ export function createCodexCliProvider(ctx: AppContext): Provider {
 
     submitLoginCode(loginId, code) {
       return login.submitCode(loginId, code);
+    },
+
+    async limits(account) {
+      const res: any = await withServer(account, ({ server }) => server.request("account/rateLimits/read", undefined, 30_000));
+      const r = res?.rateLimits;
+      if (!r) return null;
+      const windows: LimitWindow[] = [];
+      for (const id of ["primary", "secondary"] as const) {
+        const w = r[id];
+        if (!w || w.usedPercent == null) continue;
+        const mins = Number(w.windowDurationMins) || 0;
+        const label = mins >= 10_000 && mins <= 10_200 ? "Tuần" : mins >= 1440 ? `${Math.round(mins / 1440)} ngày` : mins ? `${Math.round(mins / 60)} giờ` : id;
+        windows.push({ id, label, usedPercent: Number(w.usedPercent), ...(w.resetsAt ? { resetsAt: Number(w.resetsAt) * 1000 } : {}) });
+      }
+      return { plan: r.planType ?? undefined, windows };
     },
 
     async run(input, onEvent) {

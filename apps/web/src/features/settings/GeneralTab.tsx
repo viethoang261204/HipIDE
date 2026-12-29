@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Folder, Keyboard, Monitor, Moon, Sun } from "lucide-react";
 import type { Settings } from "@hipide/shared";
 import { rpc } from "@/lib/rpc";
+import { askPermission } from "@/lib/notify";
 import { useAgents, useSettings } from "@/stores/data";
 import { Select, Spinner, cn, toast } from "@/components/ui";
 import { Card, CopyButton, Section, errMsg } from "./common";
@@ -27,12 +28,17 @@ const SHORTCUTS: Array<[string, string]> = [
   ["Ctrl/⌘ N", "Thread mới"],
   ["Ctrl/⌘ B", "Ẩn/hiện sidebar"],
   ["Ctrl/⌘ J", "Ẩn/hiện terminal"],
+  ["Ctrl/⌘ Shift E", "Explorer"],
+  ["Ctrl/⌘ Shift G", "Source control"],
+  ["Ctrl/⌘ Alt B", "Chat bên cạnh editor"],
   ["Ctrl/⌘ ,", "Settings"],
+  ["Shift Tab", "Đổi mode của chat"],
+  ["1 2 3", "Trả lời khi agent hỏi"],
   ["Ctrl/⌘ S", "Lưu file"],
   ["Enter", "Gửi tin nhắn"],
   ["Shift Enter", "Xuống dòng"],
   ["@", "Mention agent / file"],
-  ["Esc", "Dừng agent / đóng dialog"],
+  ["Esc", "Dừng agent, đóng hộp thoại"],
 ];
 
 export function GeneralTab() {
@@ -91,6 +97,24 @@ export function GeneralTab() {
               <option value="vi">Tiếng Việt</option>
               <option value="en">English</option>
             </Select>
+          </Row>
+        </Card>
+      </Section>
+
+      <Section title="Notifications">
+        <Card className="divide-y divide-line">
+          <Row label="Thông báo khi HipIDE chạy nền" hint="Khi agent làm xong, gặp lỗi hoặc cần bạn duyệt">
+            <Toggle
+              label="Thông báo"
+              on={settings.notifications !== false}
+              onChange={async (on) => {
+                if (on && !(await askPermission())) toast.warning("Trình duyệt đang chặn thông báo của trang này");
+                void update({ notifications: on });
+              }}
+            />
+          </Row>
+          <Row label="Âm thanh" hint="Phát tiếng thông báo của Windows">
+            <Toggle label="Âm thanh" on={settings.notificationSound !== false} onChange={(on) => void update({ notificationSound: on })} />
           </Row>
         </Card>
       </Section>
@@ -160,6 +184,14 @@ export function GeneralTab() {
         </Card>
       </Section>
     </div>
+  );
+}
+
+function Toggle({ on, onChange, label }: { on: boolean; onChange: (on: boolean) => void; label: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} className={cn("flex h-[18px] w-8 items-center rounded-full px-0.5", on ? "bg-accent" : "bg-hover")}>
+      <span className={cn("h-3.5 w-3.5 rounded-full bg-white transition-transform", on && "translate-x-[14px]")} />
+    </button>
   );
 }
 

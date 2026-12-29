@@ -93,6 +93,9 @@ const toThread = (r: Row): Thread => ({
   mode: str(r.mode) as Thread["mode"],
   participantAgentIds: parseJson<ID[]>(r.participant_agent_ids, []),
   leadAgentId: strOrNull(r.lead_agent_id),
+  chatMode: strOrNull(r.chat_mode) as Thread["chatMode"],
+  effort: strOrNull(r.effort) as Thread["effort"],
+  model: strOrNull(r.model),
   status: str(r.status) as Thread["status"],
   archived: bool(r.archived),
   pinned: bool(r.pinned),
@@ -160,6 +163,9 @@ const toRun = (r: Row): AgentRun =>
     activity: strOrUndef(r.activity),
     error: strOrUndef(r.error),
     usage: parseJsonOrUndef<Usage>(r.usage),
+    accountId: strOrNull(r.account_id),
+    model: strOrNull(r.model),
+    chatMode: strOrNull(r.chat_mode) as AgentRun["chatMode"],
     startedAt: num(r.started_at),
     endedAt: numOrUndef(r.ended_at),
   });
@@ -266,8 +272,8 @@ export function createRepos(db: DatabaseSync): Repos {
   const writeThread = (th: Thread) =>
     run(
       `INSERT OR REPLACE INTO threads
-        (id, project_id, title, mode, participant_agent_ids, lead_agent_id, status, archived, pinned, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, project_id, title, mode, participant_agent_ids, lead_agent_id, status, archived, pinned, created_at, updated_at, chat_mode, effort, model)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       th.id,
       th.projectId,
       th.title,
@@ -279,6 +285,9 @@ export function createRepos(db: DatabaseSync): Repos {
       b(th.pinned),
       th.createdAt,
       th.updatedAt,
+      t(th.chatMode),
+      t(th.effort),
+      t(th.model),
     );
 
   const threads: Repos["threads"] = {
@@ -306,6 +315,9 @@ export function createRepos(db: DatabaseSync): Repos {
         mode: input.mode ?? "solo",
         participantAgentIds: [...(input.participantAgentIds ?? [])],
         leadAgentId: input.leadAgentId ?? null,
+        chatMode: input.chatMode ?? null,
+        effort: input.effort ?? null,
+        model: input.model ?? null,
         status: input.status ?? "idle",
         archived: !!input.archived,
         pinned: !!input.pinned,
@@ -535,8 +547,8 @@ export function createRepos(db: DatabaseSync): Repos {
   // ── runs ──
   const writeRun = (r: AgentRun) =>
     run(
-      `INSERT OR REPLACE INTO runs (id, thread_id, agent_id, task_id, status, activity, error, usage, started_at, ended_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR REPLACE INTO runs (id, thread_id, agent_id, task_id, status, activity, error, usage, started_at, ended_at, account_id, model, chat_mode)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       r.id,
       r.threadId,
       r.agentId,
@@ -547,6 +559,9 @@ export function createRepos(db: DatabaseSync): Repos {
       j(r.usage),
       r.startedAt,
       r.endedAt ?? null,
+      t(r.accountId),
+      t(r.model),
+      t(r.chatMode),
     );
 
   const activeIn = `status IN (${ACTIVE_RUN_STATUSES.map((s) => `'${s}'`).join(", ")})`;
@@ -581,6 +596,60 @@ export function createRepos(db: DatabaseSync): Repos {
       const next: AgentRun = clean({ ...cur, ...patch, id });
       writeRun(next);
       return next;
+    },
+  };
+
+  // ── usage ──
+  const USAGE_SUMS = `COUNT(*) AS runs, SUM(u.input_tokens) AS input_tokens, SUM(u.cached_tokens) AS cached_tokens,
+    SUM(u.output_tokens) AS output_tokens, SUM(u.cost_usd) AS cost_usd`;
+  const usageSums = (r: Row) => ({
+    runs: num(r.runs),
+    inputTokens: num(r.input_tokens),
+    cachedTokens: num(r.cached_tokens),
+    outputTokens: num(r.output_tokens),
+    costUsd: r.cost_usd == null ? null : num(r.cost_usd),
+  });
+  const usage: Repos["usage"] = {
+    record: (r, { thread, agent, account, model }) => {
+      const u = r.usage;
+      if (!u || !(u.inputTokens || u.outputTokens)) return;
+      run(
+        `INSERT OR REPLACE INTO usage_log
+          (run_id, thread_id, thread_title, project_id, agent_id, agent_name, account_id, account_label, kind, model, input_tokens, cached_tokens, output_tokens, cost_usd, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        r.id, thread.id, thread.title, thread.projectId, agent.id, agent.name, account.id, account.label, account.kind, model,
+        u.inputTokens || 0, u.cachedTokens ?? 0, u.outputTokens || 0, u.costUsd ?? null, Date.now(),
+      );
+    },
+    summary: ({ since, projectId }) => {
+      const where: string[] = [];
+      const args: SQLInputValue[] = [];
+      if (since) where.push("u.created_at >= ?"), args.push(since);
+      if (projectId) where.push("u.project_id = ?"), args.push(projectId);
+      const w = where.length ? "WHERE " + where.join(" AND ") : "";
+      const rows = all(
+        `SELECT strftime('%Y-%m-%d', u.created_at / 1000, 'unixepoch', 'localtime') AS day, u.account_id, u.kind, u.model, u.agent_id,
+                COALESCE(MAX(c.label), MAX(u.account_label)) AS account_label, COALESCE(MAX(a.name), MAX(u.agent_name)) AS agent_name, ${USAGE_SUMS}
+         FROM usage_log u LEFT JOIN accounts c ON c.id = u.account_id LEFT JOIN agents a ON a.id = u.agent_id
+         ${w} GROUP BY day, u.account_id, u.kind, u.model, u.agent_id ORDER BY day`,
+        ...args,
+      ).map((r) => ({
+        day: str(r.day),
+        accountId: strOrNull(r.account_id),
+        accountLabel: str(r.account_label),
+        kind: strOrNull(r.kind) as ProviderAccount["kind"] | null,
+        model: str(r.model),
+        agentId: str(r.agent_id),
+        agentName: str(r.agent_name),
+        ...usageSums(r),
+      }));
+      const threadRows = all(
+        `SELECT u.thread_id, MAX(t.id) AS live_id, COALESCE(MAX(t.title), MAX(u.thread_title)) AS title, MAX(u.created_at) AS last_at, ${USAGE_SUMS}
+         FROM usage_log u LEFT JOIN threads t ON t.id = u.thread_id
+         ${w} GROUP BY u.thread_id ORDER BY SUM(u.input_tokens + u.output_tokens) DESC LIMIT 30`,
+        ...args,
+      ).map((r) => ({ threadId: str(r.thread_id), title: str(r.title), exists: r.live_id != null, lastAt: num(r.last_at), ...usageSums(r) }));
+      return { rows, threads: threadRows };
     },
   };
 
@@ -753,5 +822,5 @@ export function createRepos(db: DatabaseSync): Repos {
     },
   };
 
-  return { projects, threads, messages, agents, tasks, runs, accounts, connectors, attachments, approvalRules, settings, kv };
+  return { projects, threads, messages, agents, tasks, runs, usage, accounts, connectors, attachments, approvalRules, settings, kv };
 }

@@ -4,8 +4,8 @@
  * URL chips, per-thread draft persistence and (team threads) a "who answers" selector.
  */
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
-import type { AgentProfile, Attachment, ID, Thread } from "@hipide/shared";
-import { ArrowUp, AtSign, CircleStop, Eraser, FileText, KeyRound, ListTodo, MessageSquarePlus, Paperclip, Settings, Square, Users, User, X } from "lucide-react";
+import { EFFORTS, type AgentProfile, type Attachment, type ChatMode, type Effort, type ID, type Thread } from "@hipide/shared";
+import { ArrowUp, AtSign, Bot, ChartColumn, CircleStop, Download, Eraser, FileDiff, FileText, Gauge, GitCommitHorizontal, KeyRound, ListTodo, MessageSquarePlus, Paperclip, ScanSearch, Settings, Slash, Square, SquareTerminal, Users, User, X } from "lucide-react";
 import { rpc, uploadAttachment } from "@/lib/rpc";
 import { useApp } from "@/stores/app";
 import { useAccounts, useAgents, useConnectors, useDataLoaded } from "@/stores/data";
@@ -13,6 +13,8 @@ import { AgentAvatar, Button, Spinner, cn, toast } from "@/components/ui";
 import { createThread, updateThread } from "@/lib/actions";
 import { useChatPrefs } from "./store";
 import { Favicon } from "./parts";
+import { MODES, ModeMenu, ModelMenu, currentMode, nextMode, useNewChatDefaults } from "./options";
+import { exportChat } from "./exportChat";
 import { detectUrls, fmtBytes, hostOf, isGoogleUrl } from "./utils";
 
 export interface ComposerHandle {
@@ -80,7 +82,7 @@ export function Composer({
   const connectors = useConnectors();
   const loaded = useDataLoaded();
   const openSettings = useApp((s) => s.openSettings);
-  const setRightPanel = useApp((s) => s.setRightPanel);
+  const openSide = useApp((s) => s.openSide);
 
   const [text, setTextState] = useState(draft);
   const [chips, setChips] = useState<Chip[]>([]);
@@ -121,14 +123,35 @@ export function Composer({
   }, [text, threadId, setDraft]);
 
   // ── auto-grow ──
-  useLayoutEffect(() => {
+  // Height depends on width too: a panel that is still opening is almost 0px wide, where the
+  // placeholder wraps into many lines. So measure again whenever the width changes.
+  const fit = useCallback(() => {
+    const ta = taRef.current;
+    if (!ta || ta.clientWidth === 0) return;
+    // "auto", not "0px": the reduced-motion CSS animates px-to-px changes, so 0px would still measure the old height.
+    ta.style.height = "auto";
+    const max = Math.max(160, Math.round(window.innerHeight * 0.4));
+    const full = ta.scrollHeight;
+    ta.style.height = Math.min(max, full) + "px";
+    ta.style.overflowY = full > max ? "auto" : "hidden";
+  }, []);
+  useLayoutEffect(fit, [text, thread.mode, fit]);
+  useEffect(() => {
     const ta = taRef.current;
     if (!ta) return;
-    ta.style.height = "0px";
-    const max = Math.max(160, Math.round(window.innerHeight * 0.4));
-    ta.style.height = Math.min(max, ta.scrollHeight) + "px";
-    ta.style.overflowY = ta.scrollHeight > max ? "auto" : "hidden";
-  }, [text]);
+    let width = ta.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (ta.clientWidth === width) return;
+      width = ta.clientWidth;
+      fit();
+    });
+    ro.observe(ta);
+    window.addEventListener("resize", fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", fit);
+    };
+  }, [fit]);
 
   const setText = useCallback((t: string) => {
     setTextState(t);
@@ -193,19 +216,58 @@ export function Composer({
   const isTeam = thread.mode === "team";
   const effectiveTarget = participants.some((p) => p.id === target) ? target : "all";
 
+  // ── mode, effort, model ──
+  const answering = participants[0];
+  const mode = currentMode(thread.chatMode, answering);
+  const [menu, setMenu] = useState<"mode" | "model" | null>(null);
+  const setMode = useCallback(
+    (chatMode: ChatMode) => {
+      useNewChatDefaults.getState().remember({ chatMode });
+      void updateThread(threadId, { chatMode });
+    },
+    [threadId],
+  );
+  const setEffort = useCallback(
+    (effort: Effort | null) => {
+      useNewChatDefaults.getState().remember({ effort });
+      void updateThread(threadId, { effort });
+    },
+    [threadId],
+  );
+  const pickModel = (agentId: ID, model: string | null) => {
+    if (isTeam) void rpc("agents.update", { id: agentId, patch: { model } }).catch((e) => toast.error("Không đổi được model", { description: (e as Error).message }));
+    else void updateThread(threadId, { model, ...(agentId === answering?.id ? {} : { participantAgentIds: [agentId] }) });
+  };
+  const write = useCallback((t: string) => {
+    setTextState(t);
+    setToken(null);
+    requestAnimationFrame(() => taRef.current?.focus());
+  }, []);
+
   // ── commands ──
   const commands = useMemo(
     () => [
+      ...MODES.map((m) => ({ name: m.id, hint: `${m.label}: ${m.desc.charAt(0).toLowerCase()}${m.desc.slice(1)}`, icon: m.icon, run: () => setMode(m.id) })),
+      { name: "mode", hint: "Chọn mode và effort", icon: Gauge, run: () => setMenu("mode") },
+      { name: "model", hint: "Chọn model", icon: Bot, run: () => setMenu("model") },
+      ...EFFORTS.map((e) => ({ name: `effort-${e}`, hint: `Đặt effort ${e}`, icon: Gauge, run: () => setEffort(e) })),
+      { name: "usage", hint: "Bảng usage: token, giá, hạn mức gói", icon: ChartColumn, run: () => openSettings("usage") },
+      { name: "review", hint: "Soạn yêu cầu review các thay đổi chưa commit", icon: ScanSearch, run: () => write("Review các thay đổi chưa commit trong project (git diff): tìm bug, lỗi bảo mật và chỗ xử lý thiếu. Nêu từng điểm kèm file và dòng, chưa sửa gì.") },
+      { name: "commit", hint: "Soạn yêu cầu commit", icon: GitCommitHorizontal, run: () => write("Xem các thay đổi chưa commit, viết commit message ngắn gọn đúng kiểu của repo này rồi commit. Đừng push.") },
+      { name: "init", hint: "Soạn yêu cầu viết AGENTS.md cho project", icon: FileText, run: () => write("Đọc project này rồi viết AGENTS.md: cách chạy, build, test, cấu trúc thư mục và các quy ước cần biết. Ngắn gọn, chỉ ghi điều đã kiểm tra trong code.") },
+      { name: "diff", hint: "Xem thay đổi trong Source control", icon: FileDiff, run: () => openSide("git") },
+      { name: "terminal", hint: "Ẩn hoặc hiện terminal", icon: SquareTerminal, run: () => useApp.getState().toggleBottomPanel() },
+      { name: "export", hint: "Lưu chat thành file Markdown", icon: Download, run: () => void exportChat(thread) },
       { name: "clear", hint: "Ẩn tin nhắn cũ khỏi màn hình (không xoá)", icon: Eraser, run: () => clearView(threadId, Date.now()) },
       { name: "stop", hint: "Dừng tất cả agent đang chạy", icon: CircleStop, run: () => onStop?.() },
       { name: "new", hint: "Tạo cuộc trò chuyện mới", icon: MessageSquarePlus, run: () => void createThread({ projectId, mode: thread.mode }) },
       { name: "team", hint: "Chuyển sang chat nhóm, cả nhóm cùng trả lời", icon: Users, run: () => void updateThread(threadId, { mode: "team" }) },
       { name: "solo", hint: "Chuyển sang chế độ một agent", icon: User, run: () => void updateThread(threadId, { mode: "solo" }) },
-      { name: "tasks", hint: "Mở bảng task", icon: ListTodo, run: () => setRightPanel("tasks") },
-      { name: "agents", hint: "Mở bảng agent", icon: Users, run: () => setRightPanel("agents") },
+      { name: "tasks", hint: "Mở bảng task", icon: ListTodo, run: () => openSide("tasks") },
+      { name: "agents", hint: "Mở bảng agent", icon: Users, run: () => openSide("agents") },
       { name: "settings", hint: "Mở cài đặt tài khoản AI", icon: Settings, run: () => openSettings("accounts") },
     ],
-    [clearView, threadId, onStop, projectId, thread.mode, setRightPanel, openSettings],
+    [clearView, threadId, onStop, projectId, thread, openSide, openSettings, setMode, setEffort, write],
   );
 
   // ── file search for @mentions (debounced) ──
@@ -348,11 +410,16 @@ export function Composer({
         return;
       }
     }
+    if (e.key === "Tab" && e.shiftKey) {
+      e.preventDefault();
+      setMode(nextMode(mode));
+      return;
+    }
     if (e.key === "Escape") {
-      if (token) {
-        e.preventDefault();
-        setToken(null);
-      }
+      if (token) setToken(null);
+      else if (running) onStop?.();
+      else return;
+      e.preventDefault();
       return;
     }
     if (e.key === "ArrowUp" && !text && lastSent.current) {
@@ -380,11 +447,11 @@ export function Composer({
   const hasGoogle = connectors.some((c) => c.kind === "google" && c.enabled && c.status !== "error");
 
   return (
-    <div className="px-4 pb-3 pt-1">
-      <div className="mx-auto w-full max-w-[860px]">
+    <div className="px-5 pb-3 pt-1">
+      <div className="mx-auto w-full max-w-[820px]">
         {noAccount && (
           <div className="mb-2 flex items-center gap-3 rounded-xl border border-transparent bg-elev px-3 py-2.5">
-            <KeyRound className="h-4 w-4 shrink-0 text-accent" />
+            <KeyRound className="h-4 w-4 shrink-0 text-clay" />
             <div className="min-w-0 flex-1 text-[12.5px]">
               <div className="font-medium text-fg">Chưa có tài khoản AI nào</div>
               <div className="text-muted">Kết nối Claude / ChatGPT / Gemini bằng tài khoản của bạn hoặc dán API key để agent có thể trả lời.</div>
@@ -406,8 +473,8 @@ export function Composer({
 
         <div
           className={cn(
-            "relative rounded-2xl border bg-panel transition-colors focus-within:border-faint",
-            dragOver ? "border-accent border-dashed" : "border-line",
+            "relative rounded-xl border bg-elev focus-within:border-clay",
+            dragOver ? "border-clay border-dashed" : "border-line",
           )}
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes("Files")) {
@@ -427,7 +494,7 @@ export function Composer({
         >
           {/* suggestions popup */}
           {token && suggestions.length > 0 && (
-            <div className="chat-fade-in absolute bottom-full left-2 right-2 z-20 mb-1.5 max-h-72 overflow-auto rounded-xl border border-line bg-elev p-1 shadow-2xl chat-scroll">
+            <div className="chat-fade-in absolute bottom-full left-2 right-2 z-20 mb-1.5 max-h-72 overflow-auto rounded-xl border border-line bg-panel p-1 shadow-2xl chat-scroll">
               {suggestions.map((s, i) => {
                 const active = i === sel;
                 const key = s.kind === "agent" ? `a:${s.agent.id}` : s.kind === "file" ? `f:${s.path}` : `c:${s.name}`;
@@ -463,7 +530,7 @@ export function Composer({
                       )}
                       {s.kind === "command" && (
                         <>
-                          <s.icon className="h-3.5 w-3.5 shrink-0 text-accent" />
+                          <s.icon className="h-3.5 w-3.5 shrink-0 text-clay" />
                           <span className="font-mono text-fg">/{s.name}</span>
                           <span className="truncate text-[11.5px] text-faint">{s.hint}</span>
                         </>
@@ -499,7 +566,7 @@ export function Composer({
                       {c.status === "uploading" ? "Đang tải lên…" : c.status === "error" ? "Lỗi tải lên" : fmtBytes(c.size)}
                     </div>
                   </div>
-                  {c.status === "uploading" && <Spinner className="h-3 w-3 shrink-0 border-[1.5px] text-accent" />}
+                  {c.status === "uploading" && <Spinner className="h-3 w-3 shrink-0 border-[1.5px] text-clay" />}
                   <button
                     type="button"
                     onClick={() => removeChip(c.key)}
@@ -536,6 +603,8 @@ export function Composer({
 
           <textarea
             ref={taRef}
+            data-composer=""
+            aria-label="Tin nhắn"
             value={text}
             rows={1}
             onChange={(e) => {
@@ -552,14 +621,14 @@ export function Composer({
             onCompositionEnd={() => (composing.current = false)}
             placeholder={
               isTeam
-                ? "Nhắn cho cả nhóm… @ để gọi riêng một người, / cho lệnh"
-                : `Nhắn cho ${participants[0]?.name ?? "agent"}… @ để nhắc file, / cho lệnh`
+                ? "Nhắn cho cả nhóm, @ để gọi riêng, / để xem lệnh"
+                : `Nhắn cho ${participants[0]?.name ?? "agent"}, @ để nhắc file, / để xem lệnh`
             }
-            className="block w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-[13.5px] leading-relaxed text-fg outline-none placeholder:text-faint"
+            className="block w-full resize-none bg-transparent transition-none px-3 pb-1 pt-2.5 text-[13px] leading-relaxed text-fg outline-none placeholder:text-faint"
             spellCheck={false}
           />
 
-          <div className="flex items-center gap-1 px-2 pb-2">
+          <div className="flex min-w-0 items-center gap-0.5 px-1.5 pb-1.5">
             <input
               ref={fileInputRef}
               type="file"
@@ -570,12 +639,13 @@ export function Composer({
                 e.target.value = "";
               }}
             />
-            <Button size="icon" variant="ghost" title="Đính kèm file (hoặc dán / kéo thả)" onClick={() => fileInputRef.current?.click()}>
+            <Button size="icon" variant="ghost" title="Đính kèm file (hoặc dán / kéo thả)" onClick={() => fileInputRef.current?.click()} className="h-[26px] w-[26px]">
               <Paperclip className="h-4 w-4" />
             </Button>
             <Button
               size="icon"
               variant="ghost"
+              className="h-[26px] w-[26px]"
               title="Nhắc agent hoặc file (@)"
               onClick={() => {
                 const ta = taRef.current;
@@ -595,43 +665,50 @@ export function Composer({
               <AtSign className="h-4 w-4" />
             </Button>
 
+            <Button size="icon" variant="ghost" title="Lệnh (/)" onClick={() => {
+              write("/");
+              setToken({ kind: "slash", query: "", start: 0, end: 1 });
+            }} disabled={!!text} className="h-[26px] w-[26px]">
+              <Slash className="h-3.5 w-3.5" />
+            </Button>
+            <ModelMenu
+              members={isTeam ? participants : agents.filter((a) => a.enabled || a.id === answering?.id)}
+              agent={answering}
+              model={thread.model}
+              effort={thread.effort}
+              team={isTeam}
+              open={menu === "model"}
+              onOpenChange={(o) => setMenu(o ? "model" : null)}
+              onPick={pickModel}
+            />
             {isTeam && participants.length > 0 && (
-              <label className="ml-1 flex items-center gap-1 text-[11.5px] text-muted" title="Ai sẽ trả lời tin nhắn này">
-                <span className="text-faint">Trả lời:</span>
-                <select
-                  value={effectiveTarget}
-                  onChange={(e) => setTarget(threadId, e.target.value)}
-                  className="h-6 max-w-[160px] rounded-md border border-line bg-elev px-1.5 text-[11.5px] text-fg outline-none focus:border-accent"
-                >
-                  <option value="all">Cả nhóm ({participants.length})</option>
-                  {participants.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <select
+                value={effectiveTarget}
+                aria-label="Ai trả lời"
+                title="Ai trả lời tin này"
+                onChange={(e) => setTarget(threadId, e.target.value)}
+                className="h-[26px] min-w-0 max-w-[150px] rounded-md bg-transparent px-1 text-[12px] text-muted outline-none hover:bg-hover hover:text-fg [&>option]:bg-panel"
+              >
+                <option value="all">Cả nhóm trả lời</option>
+                {participants.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    Chỉ {p.name}
+                  </option>
+                ))}
+              </select>
             )}
-
-            <span className="ml-auto mr-1 hidden text-[10.5px] text-faint sm:inline">
-              {uploading ? "Đang tải file…" : "Enter gửi · Shift+Enter xuống dòng"}
-            </span>
-            {running && (
-              <Button size="sm" variant="secondary" onClick={onStop} title="Dừng tất cả agent (chat.stop)" className="gap-1">
-                <Square className="h-3 w-3 fill-current" /> Stop
+            <span className="flex-1" />
+            {uploading && <span className="text-[12px] text-muted">Đang tải file…</span>}
+            <ModeMenu mode={mode} effort={thread.effort} open={menu === "mode"} onOpenChange={(o) => setMenu(o ? "mode" : null)} onMode={setMode} onEffort={setEffort} />
+            {running && !canSend ? (
+              <Button size="icon" variant="primary" onClick={onStop} title="Dừng (Esc)" aria-label="Dừng" className="h-[26px] w-[26px]">
+                <Square className="h-3 w-3 fill-current" />
+              </Button>
+            ) : (
+              <Button size="icon" variant="primary" disabled={!canSend} loading={sending} onClick={() => void send()} title={running ? "Gửi thêm, agent đọc khi xong lượt này" : "Gửi (Enter)"} aria-label="Gửi" className="h-[26px] w-[26px]">
+                {!sending && <ArrowUp className="h-4 w-4" />}
               </Button>
             )}
-            <Button
-              size="icon"
-              variant="primary"
-              disabled={!canSend}
-              loading={sending}
-              onClick={() => void send()}
-              title={running ? "Gửi thêm (agent đang chạy sẽ nhận sau)" : "Gửi (Enter)"}
-              className="h-7 w-7 rounded-lg"
-            >
-              {!sending && <ArrowUp className="h-4 w-4" />}
-            </Button>
           </div>
         </div>
       </div>

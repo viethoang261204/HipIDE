@@ -92,11 +92,11 @@ function defineThemes() {
       { token: "metatag", foreground: "d99a8c" },
     ],
     colors: {
-      "editor.background": "#191a1d",
+      "editor.background": "#1f1f1f",
       "editor.foreground": "#e4e5e8",
       "editorLineNumber.foreground": "#5a5d66",
       "editorLineNumber.activeForeground": "#a0a3ab",
-      "editor.lineHighlightBackground": "#202125",
+      "editor.lineHighlightBackground": "#181818",
       "editor.lineHighlightBorder": "#00000000",
       "editor.selectionBackground": "#86a9d440",
       "editor.inactiveSelectionBackground": "#86a9d422",
@@ -110,24 +110,24 @@ function defineThemes() {
       "editorIndentGuide.activeBackground1": "#45474f",
       "editorBracketMatch.background": "#86a9d426",
       "editorBracketMatch.border": "#86a9d480",
-      "editorGutter.background": "#191a1d",
-      "editorWidget.background": "#202125",
+      "editorGutter.background": "#1f1f1f",
+      "editorWidget.background": "#181818",
       "editorWidget.border": "#3a3c43",
-      "editorSuggestWidget.background": "#202125",
+      "editorSuggestWidget.background": "#181818",
       "editorSuggestWidget.border": "#3a3c43",
-      "editorSuggestWidget.selectedBackground": "#303237",
-      "editorHoverWidget.background": "#202125",
+      "editorSuggestWidget.selectedBackground": "#313131",
+      "editorHoverWidget.background": "#181818",
       "editorHoverWidget.border": "#3a3c43",
-      "input.background": "#292a2f",
+      "input.background": "#2b2b2b",
       "input.border": "#3a3c43",
       "focusBorder": "#86a9d4",
-      "list.hoverBackground": "#303237",
+      "list.hoverBackground": "#313131",
       "list.activeSelectionBackground": "#86a9d433",
       "list.highlightForeground": "#a9c0de",
       "scrollbarSlider.background": "#3a3c4399",
       "scrollbarSlider.hoverBackground": "#45474fcc",
       "scrollbarSlider.activeBackground": "#86a9d466",
-      "minimap.background": "#191a1d",
+      "minimap.background": "#1f1f1f",
       "diffEditor.insertedTextBackground": "#22c55e22",
       "diffEditor.removedTextBackground": "#ef444426",
       "diffEditor.insertedLineBackground": "#22c55e14",
@@ -136,8 +136,8 @@ function defineThemes() {
       "diffEditorGutter.removedLineBackground": "#ef444426",
       "diffEditor.diagonalFill": "#3a3c4366",
       "editorOverviewRuler.border": "#00000000",
-      "editorStickyScroll.background": "#191a1d",
-      "editorStickyScrollHover.background": "#202125",
+      "editorStickyScroll.background": "#1f1f1f",
+      "editorStickyScrollHover.background": "#181818",
     },
   });
   monaco.editor.defineTheme(LIGHT_THEME, {
@@ -202,7 +202,15 @@ export function setupMonaco(): Monaco {
   return monaco;
 }
 
+let customTheme: string | null = null;
+/** Show a theme defined by an extension; null = HipIDE's own dark or light. */
+export function setCustomTheme(name: string | null) {
+  customTheme = name;
+  monaco.editor.setTheme(currentTheme());
+}
+
 export function currentTheme(): string {
+  if (customTheme) return customTheme;
   return document.documentElement.classList.contains("light") ? LIGHT_THEME : DARK_THEME;
 }
 

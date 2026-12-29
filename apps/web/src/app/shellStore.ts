@@ -10,15 +10,23 @@ interface ShellState {
   seen: Record<ID, number>;
   /** project ids, most recent first */
   recentProjects: ID[];
-  /** last non-null right panel tab (to restore on toggle) */
-  lastRightPanel: "agents" | "tasks" | "files" | "git";
+  /** side bar blocks and chat groups the user folded */
+  folded: Record<string, boolean>;
+  /** heights the user dragged side bar blocks to */
+  heights: Record<string, number>;
+  /** list the chats of every project */
+  allProjects: boolean;
+  /** account shown in the side bar; null = pick one */
+  sideAccount: ID | null;
 
   openNewThread(mode?: ThreadMode): void;
   closeNewThread(): void;
   setOpenFolder(open: boolean): void;
   markSeen(threadId: ID, at: number): void;
   touchProject(id: ID): void;
-  setLastRightPanel(p: ShellState["lastRightPanel"]): void;
+  toggleFold(id: string): void;
+  setFold(id: string, folded: boolean): void;
+  setHeight(id: string, px: number): void;
 }
 
 export const useShell = create<ShellState>()(
@@ -28,7 +36,10 @@ export const useShell = create<ShellState>()(
       openFolder: false,
       seen: {},
       recentProjects: [],
-      lastRightPanel: "agents",
+      folded: {},
+      heights: {},
+      allProjects: false,
+      sideAccount: null,
 
       openNewThread: (mode = "solo") => set({ newThread: { open: true, mode } }),
       closeNewThread: () => set((s) => ({ newThread: { ...s.newThread, open: false } })),
@@ -45,11 +56,13 @@ export const useShell = create<ShellState>()(
           return { seen };
         }),
       touchProject: (id) => set((s) => ({ recentProjects: [id, ...s.recentProjects.filter((x) => x !== id)].slice(0, 20) })),
-      setLastRightPanel: (lastRightPanel) => set({ lastRightPanel }),
+      toggleFold: (id) => set((s) => ({ folded: { ...s.folded, [id]: !s.folded[id] } })),
+      setFold: (id, folded) => set((s) => ({ folded: { ...s.folded, [id]: folded } })),
+      setHeight: (id, px) => set((s) => ({ heights: { ...s.heights, [id]: px } })),
     }),
     {
       name: "hipide-shell",
-      partialize: (s) => ({ seen: s.seen, recentProjects: s.recentProjects, lastRightPanel: s.lastRightPanel }),
+      partialize: (s) => ({ seen: s.seen, recentProjects: s.recentProjects, folded: s.folded, heights: s.heights, allProjects: s.allProjects, sideAccount: s.sideAccount }),
     },
   ),
 );

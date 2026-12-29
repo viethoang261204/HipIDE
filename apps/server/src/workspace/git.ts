@@ -5,7 +5,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { simpleGit, type SimpleGit } from "simple-git";
-import type { GitCommit, GitStatus } from "@hipide/shared";
+import type { GitBlame, GitCommit, GitStatus } from "@hipide/shared";
 import { RpcError } from "../core/context.ts";
 import { isBinary } from "./files.ts";
 import { resolveInside, toPosixRel } from "./paths.ts";
@@ -226,6 +226,61 @@ export class GitOps {
         const [hash, author, date, ...msg] = rec.split(sep);
         return { hash, author, date, message: msg.join(sep) };
       });
+  }
+
+  /** Commits that touched a file, followed through renames. `path` is where it was then, from the repository root. */
+  async fileLog(relPath: string, limit = 100): Promise<Array<GitCommit & { path: string }>> {
+    if (!(await this.isRepo())) return [];
+    const g = this.git();
+    if (!(await this.hasHead(g))) return [];
+    const [rel] = this.pathspecs([relPath]);
+    const out = await g.raw(["log", "--follow", `-n${limit}`, "--name-only", "--format=%x1e%H%x1f%an%x1f%aI%x1f%s", "--", rel!]).catch(() => "");
+    return out
+      .split("\x1e")
+      .filter((s) => s.trim())
+      .map((rec) => {
+        const [head, ...names] = rec.trim().split("\n");
+        const [hash, author, date, ...msg] = head!.split("\x1f");
+        return { hash: hash!, author: author!, date: date!, message: msg.join("\x1f"), path: names.filter(Boolean).pop() ?? "" };
+      });
+  }
+
+  /** A file (path from the repository root) as it was in a commit; null = not there */
+  async show(hash: string, repoPath: string): Promise<string | null> {
+    if (!/^[0-9a-f]{40,64}$/.test(hash)) return null;
+    return this.git()
+      .raw(["show", `${hash}:${repoPath}`])
+      .catch(() => null);
+  }
+
+  /** Who last changed each line of the file on disk; null when git does not track it. */
+  async blame(relPath: string): Promise<GitBlame | null> {
+    if (!(await this.isRepo())) return null;
+    const rel = toPosixRel(relPath);
+    resolveInside(this.root, rel);
+    let out: string;
+    try {
+      out = await this.git().raw(["blame", "--porcelain", "--", rel]);
+    } catch {
+      return null;
+    }
+    const commits: GitBlame["commits"] = {};
+    const lines: GitBlame["lines"] = [];
+    let hash = "";
+    for (const l of out.split("\n")) {
+      if (l.startsWith("\t")) {
+        lines.push(/^0+$/.test(hash) ? null : hash);
+        continue;
+      }
+      const head = /^([0-9a-f]{40,64}) \d+ \d+/.exec(l);
+      if (head) {
+        hash = head[1]!;
+        commits[hash] ??= { author: "", time: 0, summary: "" };
+      } else if (l.startsWith("author ")) commits[hash]!.author = l.slice(7);
+      else if (l.startsWith("author-time ")) commits[hash]!.time = Number(l.slice(12)) * 1000;
+      else if (l.startsWith("summary ")) commits[hash]!.summary = l.slice(8);
+    }
+    return { commits, lines };
   }
 
   async init(): Promise<void> {

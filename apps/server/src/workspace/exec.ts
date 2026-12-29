@@ -114,6 +114,19 @@ export function resolveTerminalShell(name: string | undefined): { file: string; 
   return defaultTerminalShell();
 }
 
+/** Shells the user can pick for a new terminal, the default one first. */
+export function terminalShells(): Array<{ id: string; label: string }> {
+  if (!isWin) {
+    const main = path.basename(defaultTerminalShell().file);
+    return [...new Set([main, "bash", "zsh", "fish"])].filter((n) => n === main || whereAll(n)[0]).map((n) => ({ id: n, label: n }));
+  }
+  return [
+    { id: "powershell", label: "PowerShell" },
+    ...(findGitBash() ? [{ id: "bash", label: "Git Bash" }] : []),
+    { id: "cmd", label: "Command Prompt" },
+  ];
+}
+
 /** Kill a process and all its children. */
 export function killTree(pid: number | undefined): void {
   if (!pid) return;

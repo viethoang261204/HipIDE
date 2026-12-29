@@ -15,6 +15,8 @@ import type {
   Settings,
   Task,
   Thread,
+  UsageRow,
+  UsageThreadRow,
 } from "@hipide/shared";
 
 type New<T, K extends keyof T = never> = Omit<T, "id" | "createdAt" | "updatedAt" | K> & { id?: ID };
@@ -57,6 +59,11 @@ export interface Repos {
     get(id: ID): AgentRun | null;
     create(input: Omit<AgentRun, "id"> & { id?: ID }): AgentRun;
     update(id: ID, patch: Partial<Omit<AgentRun, "id">>): AgentRun;
+  };
+  /** what each run consumed; kept when the chat is deleted */
+  usage: {
+    record(run: AgentRun, info: { thread: Thread; agent: AgentProfile; account: Pick<ProviderAccount, "id" | "label" | "kind">; model: string }): void;
+    summary(filter: { since?: number; projectId?: ID }): { rows: UsageRow[]; threads: UsageThreadRow[] };
   };
   /** secrets (api keys) are NOT stored here – use ctx.secrets with key `account:<id>` */
   accounts: {

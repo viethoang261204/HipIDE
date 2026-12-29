@@ -91,6 +91,13 @@ function replaceContent(model: Model, content: string) {
   model.pushStackElement();
 }
 
+/** Put other text into an open file, as an edit that can be undone. False when the file is not open as text. */
+export function replaceText(path: string, content: string): boolean {
+  const model = getModel(path);
+  if (model) replaceContent(model, content);
+  return !!model;
+}
+
 /** Load a file into a buffer (no-op if already loaded unless force). */
 export function loadBuffer(projectId: ID, path: string, force = false): Promise<void> {
   setupMonaco();

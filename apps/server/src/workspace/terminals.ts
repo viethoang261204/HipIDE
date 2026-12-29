@@ -3,6 +3,7 @@
  */
 import { createRequire } from "node:module";
 import type { IPty } from "@lydell/node-pty";
+import type { TerminalInfo } from "@hipide/shared";
 import type { EventBus, Logger } from "../core/context.ts";
 import { RpcError } from "../core/context.ts";
 import { killTree, resolveTerminalShell } from "./exec.ts";
@@ -24,12 +25,16 @@ function loadPty(): PtyModule | null {
 
 const FLUSH_MS = 8;
 const MAX_BATCH = 256 * 1024;
+/** output kept per terminal, to show it again after the page reloads */
+const MAX_SCROLLBACK = 256 * 1024;
 
 interface Term {
   id: string;
   projectId: string;
+  shell: string;
   pty: IPty;
   buf: string;
+  past: string;
   timer: NodeJS.Timeout | null;
   exited: boolean;
 }
@@ -43,7 +48,7 @@ export class TerminalManager {
     process.once("exit", killAll);
   }
 
-  create(projectId: string, cwd: string, cols: number, rows: number, shell?: string): string {
+  create(projectId: string, cwd: string, cols: number, rows: number, shell?: string): { termId: string; shell: string } {
     const pty = loadPty();
     if (!pty) throw new RpcError("pty_unavailable", `Terminal support is unavailable (node-pty failed to load: ${ptyLoadError})`);
     const { file, args } = resolveTerminalShell(shell);
@@ -66,7 +71,8 @@ export class TerminalManager {
     } catch (e: any) {
       throw new RpcError("term_spawn_failed", `Failed to start shell ${file}: ${e?.message ?? e}`);
     }
-    const term: Term = { id, projectId, pty: p, buf: "", timer: null, exited: false };
+    const name = file.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "");
+    const term: Term = { id, projectId, shell: name, pty: p, buf: "", past: "", timer: null, exited: false };
     this.terms.set(id, term);
     p.onData((d) => {
       term.buf += d;
@@ -79,7 +85,16 @@ export class TerminalManager {
       this.terms.delete(id);
       this.bus.emit("term.exit", { termId: id, code: typeof exitCode === "number" ? exitCode : null });
     });
-    return id;
+    return { termId: id, shell: name };
+  }
+
+  list(projectId: string): TerminalInfo[] {
+    return [...this.terms.values()]
+      .filter((t) => t.projectId === projectId && !t.exited)
+      .map((t) => {
+        this.flush(t); // so nothing in `data` is sent a second time
+        return { termId: t.id, shell: t.shell, data: t.past };
+      });
   }
 
   private flush(term: Term): void {
@@ -88,6 +103,7 @@ export class TerminalManager {
     if (!term.buf) return;
     const data = term.buf;
     term.buf = "";
+    term.past = (term.past + data).slice(-MAX_SCROLLBACK);
     this.bus.emit("term.data", { termId: term.id, data });
   }
 

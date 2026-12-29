@@ -11,7 +11,7 @@
  *    `native_tool` events, asks approvals via input.requestApproval, and should register
  *    input.hostMcp (HipIDE host tools: delegate_task, message_agent, read_link, ...) as an MCP server.
  */
-import type { ID, ModelInfo, PermissionMode, ProviderAccount, ProviderKind, ProviderKindInfo, LoginFlow, ToolCallStatus, Usage } from "@hipide/shared";
+import type { AccountLimits, Effort, ID, ModelInfo, PermissionMode, ProviderAccount, ProviderKind, ProviderKindInfo, LoginFlow, ToolCallStatus, Usage } from "@hipide/shared";
 import type { ToolSpec } from "../tools/types.ts";
 
 export interface AccountWithSecret extends ProviderAccount {
@@ -41,6 +41,8 @@ export interface RunInput {
   tools: ToolSpec[];
   cwd: string;
   permissionMode: PermissionMode;
+  /** chosen for this chat; unset = the account's own setting. Providers without it ignore it */
+  effort?: Effort | null;
   signal: AbortSignal;
   /** agent providers: resume key returned earlier by a `session` event for this (thread, agent) */
   sessionKey?: string | null;
@@ -76,6 +78,8 @@ export interface Provider {
   /** account providers: begin an interactive login (CLI login, OAuth...). Progress via getLogin / login.updated event */
   startLogin?(opts: { label?: string; options?: Record<string, string> }, onUpdate: (flow: LoginFlow) => void): Promise<LoginFlow>;
   submitLoginCode?(loginId: ID, code: string): Promise<LoginFlow>;
+  /** plan limits of a subscription account (no model call); null = this account has none */
+  limits?(account: AccountWithSecret): Promise<Pick<AccountLimits, "plan" | "windows"> | null>;
   run(input: RunInput, onEvent: (e: ProviderEvent) => void): Promise<void>;
 }
 

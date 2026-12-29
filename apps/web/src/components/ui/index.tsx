@@ -41,7 +41,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className, ...rest }, ref) => (
   <input
     ref={ref}
-    className={cn("h-8 w-full rounded-lg bg-elev border border-line px-2.5 text-[13px] text-fg placeholder:text-faint outline-none focus:border-accent", className)}
+    className={cn("h-8 w-full rounded-lg bg-elev border border-line px-2.5 text-[13px] text-fg placeholder:text-faint outline-none focus:border-clay", className)}
     {...rest}
   />
 ));
@@ -49,13 +49,13 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(({ className, ...rest }, ref) => (
   <textarea
     ref={ref}
-    className={cn("w-full rounded-lg bg-elev border border-line px-2.5 py-2 text-[13px] text-fg placeholder:text-faint outline-none focus:border-accent resize-y", className)}
+    className={cn("w-full rounded-lg bg-elev border border-line px-2.5 py-2 text-[13px] text-fg placeholder:text-faint outline-none focus:border-clay resize-y", className)}
     {...rest}
   />
 ));
 
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(({ className, children, ...rest }, ref) => (
-  <select ref={ref} className={cn("h-8 rounded-lg bg-elev border border-line px-2 text-[13px] text-fg outline-none focus:border-accent", className)} {...rest}>
+  <select ref={ref} className={cn("h-8 rounded-lg bg-elev border border-line px-2 text-[13px] text-fg outline-none focus:border-clay", className)} {...rest}>
     {children}
   </select>
 ));
@@ -78,7 +78,7 @@ export function Badge({ children, tone = "default", className }: { children: Rea
         tone === "ok" && "bg-ok/12 text-ok",
         tone === "warn" && "bg-warn/12 text-warn",
         tone === "err" && "bg-err/12 text-err",
-        tone === "accent" && "bg-accent/12 text-accent",
+        tone === "accent" && "bg-accent/12 text-clay",
         className,
       )}
     >

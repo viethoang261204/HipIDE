@@ -10,6 +10,7 @@ import { createToolRegistry, registerBuiltinTools } from "./tools/index.ts";
 import { createMcpBridge, registerWebTools } from "./tools/mcp-bridge.ts";
 import { createConnectorService, registerConnectorRpc } from "./connectors/index.ts";
 import { createWorkspaceService, registerWorkspaceRpc } from "./workspace/index.ts";
+import { registerExtensionRpc } from "./extensions/index.ts";
 import { createOrchestrator } from "./orchestrator/index.ts";
 
 async function main() {
@@ -35,6 +36,7 @@ async function main() {
   registerProviderRpc(ctx);
   registerConnectorRpc(ctx);
   registerWorkspaceRpc(ctx);
+  registerExtensionRpc(ctx);
 
   await ctx.connectors.refreshMcpTools().catch((e) => ctx.log.warn("mcp refresh failed", e));
   await startServer(ctx);

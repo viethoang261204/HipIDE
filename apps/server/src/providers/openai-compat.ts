@@ -433,7 +433,7 @@ export function createOpenAICompatProvider(ctx: AppContext): Provider {
     let reasoning = "";
     const calls: Array<{ id: string; name: string; args: string }> = [];
     let finish: string | null = null;
-    let usage: { inputTokens: number; outputTokens: number; costUsd?: number } | null = null;
+    let usage: { inputTokens: number; outputTokens: number; cachedTokens?: number; costUsd?: number } | null = null;
     let emitted = false;
     let streamUsage = opts.noStreamUsage !== "1";
 
@@ -465,9 +465,12 @@ export function createOpenAICompatProvider(ctx: AppContext): Provider {
       }
       const temp = Number(opts.temperature);
       if (opts.temperature && Number.isFinite(temp)) body.temperature = temp;
-      if (opts.reasoningEffort) {
-        if (/openrouter\.ai/.test(baseUrl)) body.reasoning = { effort: opts.reasoningEffort };
-        else body.reasoning_effort = opts.reasoningEffort;
+      // a chat's effort goes to models known to reason; others would reject the field
+      const reasons = !!opts.reasoningEffort || /(^|\/)(o\d|gpt-[5-9]|gpt-oss)/i.test(input.model);
+      const effort = (reasons && input.effort && (input.effort === "max" ? "xhigh" : input.effort)) || opts.reasoningEffort;
+      if (effort) {
+        if (/openrouter\.ai/.test(baseUrl)) body.reasoning = { effort };
+        else body.reasoning_effort = effort;
       }
       if (/openrouter\.ai/.test(baseUrl)) body.usage = { include: true };
       return body;
@@ -525,6 +528,8 @@ export function createOpenAICompatProvider(ctx: AppContext): Provider {
                 inputTokens: Number(u.prompt_tokens ?? u.input_tokens ?? 0),
                 outputTokens: Number(u.completion_tokens ?? u.output_tokens ?? 0),
               };
+              const cached = Number(u.prompt_tokens_details?.cached_tokens ?? 0);
+              if (cached) usage.cachedTokens = cached;
               if (typeof u.cost === "number") usage.costUsd = u.cost;
             }
             const choice = chunk?.choices?.[0];

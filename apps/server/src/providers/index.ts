@@ -14,7 +14,7 @@
  *       set flow.accountId and test it.
  */
 import { nanoid } from "nanoid";
-import type { ID, LoginFlow, ModelInfo, ProviderAccount, ProviderKind, ProviderKindInfo } from "@hipide/shared";
+import type { AccountLimits, ID, LoginFlow, ModelInfo, ProviderAccount, ProviderKind, ProviderKindInfo } from "@hipide/shared";
 import type { AppContext } from "../core/context.ts";
 import { RpcError } from "../core/context.ts";
 import type { Provider, ProviderRegistry } from "./types.ts";
@@ -373,6 +373,39 @@ export function registerProviderRpc(ctx: AppContext): void {
       return handleFlow({ ...e.flow, status: "error", message: errorMessage(err) }, { kind: e.kind, label: e.label, options: e.options });
     }
   });
+
+  const limitCache = new Map<string, AccountLimits>();
+  const limitPending = new Map<string, Promise<AccountLimits>>();
+  const readLimits = (accountId: string): Promise<AccountLimits> => {
+    const running = limitPending.get(accountId);
+    if (running) return running;
+    const p = (async (): Promise<AccountLimits> => {
+      try {
+        const account = providers().accountWithSecret(accountId);
+        const r = await providers().get(account.kind).limits!(account);
+        return { accountId, plan: r?.plan, windows: r?.windows ?? [], checkedAt: Date.now() };
+      } catch (e) {
+        return { accountId, windows: [], error: errorMessage(e).slice(0, 300), checkedAt: Date.now() };
+      }
+    })();
+    limitPending.set(accountId, p);
+    void p.then((l) => {
+      limitPending.delete(accountId);
+      limitCache.set(accountId, l);
+    });
+    return p;
+  };
+  rpc.register("usage.limits", (p) =>
+    Promise.all(
+      repos.accounts
+        .list()
+        .filter((a) => a.authMode === "account" && a.status !== "disconnected" && !!providers().get(a.kind).limits)
+        .map((a) => {
+          const hit = limitCache.get(a.id);
+          return hit && !p?.refresh && Date.now() - hit.checkedAt < 60_000 ? hit : readLimits(a.id);
+        }),
+    ),
+  );
 
   // re-validate accounts whose status is unknown at startup (e.g. server restarted mid-test)
   setTimeout(() => {

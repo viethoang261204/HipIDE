@@ -47,6 +47,12 @@ export class IgnoreRules {
     if (segs.some((s) => ALWAYS_HIDDEN.has(s))) return true;
     const name = segs[segs.length - 1];
     if (isDir && HEAVY_DIRS.has(name)) return false; // shown, just not expanded
+    return this.matches(rel, isDir);
+  }
+
+  /** Do the .gitignore files match it? */
+  matches(rel: string, isDir: boolean): boolean {
+    const segs = rel.split("/");
     // check each ancestor directory's .gitignore, deepest last
     for (let i = 0; i < segs.length; i++) {
       const dirRel = segs.slice(0, i).join("/");

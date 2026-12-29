@@ -6,15 +6,25 @@
 import { create } from "zustand";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import type { ID } from "@hipide/shared";
 import { onEvent, rpc } from "@/lib/rpc";
+import { useApp } from "@/stores/app";
+import { dataStore } from "@/stores/data";
 
 export interface TermSession {
   /** local id (stable across restarts) */
   id: string;
   projectId: ID;
   title: string;
+  /** terminals of one group are shown side by side */
+  group: string;
+  /** what the user picked; undefined = the default shell */
+  shellId?: string;
+  /** name of the program that runs, e.g. "powershell" */
+  shell: string;
+  cwd?: string;
   /** backend terminal id, null while creating / after exit */
   termId: ID | null;
   status: "starting" | "running" | "exited" | "error";
@@ -28,6 +38,8 @@ interface TermState {
   sessions: TermSession[];
   /** active session per project */
   active: Record<ID, string>;
+  /** the find box is open */
+  finding: boolean;
   patch(id: string, p: Partial<TermSession>): void;
   add(s: TermSession): void;
   remove(id: string): void;
@@ -37,6 +49,7 @@ interface TermState {
 export const useTerminals = create<TermState>()((set) => ({
   sessions: [],
   active: {},
+  finding: false,
   patch: (id, p) => set((s) => ({ sessions: s.sessions.map((x) => (x.id === id ? { ...x, ...p } : x)) })),
   add: (sess) => set((s) => ({ sessions: [...s.sessions, sess], active: { ...s.active, [sess.projectId]: sess.id } })),
   remove: (id) =>
@@ -46,17 +59,19 @@ export const useTerminals = create<TermState>()((set) => ({
       const active = { ...s.active };
       if (gone && active[gone.projectId] === id) {
         const rest = sessions.filter((x) => x.projectId === gone.projectId);
-        if (rest.length) active[gone.projectId] = rest[rest.length - 1].id;
+        const next = rest.findLast((x) => x.group === gone.group) ?? rest.at(-1);
+        if (next) active[gone.projectId] = next.id;
         else delete active[gone.projectId];
       }
       return { sessions, active };
     }),
-  setActive: (projectId, id) => set((s) => ({ active: { ...s.active, [projectId]: id } })),
+  setActive: (projectId, id) => set((s) => (s.active[projectId] === id ? s : { active: { ...s.active, [projectId]: id } })),
 }));
 
 interface Live {
   term: Terminal;
   fit: FitAddon;
+  search: SearchAddon;
   /** element xterm renders into; re-parented into whichever container is visible */
   el: HTMLDivElement;
   opened: boolean;
@@ -77,7 +92,7 @@ function cssVar(name: string, fallback: string) {
 
 export function terminalTheme(): ITheme {
   const light = document.documentElement.classList.contains("light");
-  const bg = cssVar("--color-bg", "#191a1d");
+  const bg = cssVar("--color-bg", "#1f1f1f");
   const fg = cssVar("--color-fg", "#e4e5e8");
   const accent = cssVar("--color-accent", "#86a9d4");
   return {
@@ -86,7 +101,7 @@ export function terminalTheme(): ITheme {
     cursor: accent,
     cursorAccent: bg,
     selectionBackground: light ? "#86a9d433" : "#86a9d455",
-    black: light ? "#141824" : "#303237",
+    black: light ? "#141824" : "#313131",
     red: "#ef4444",
     green: "#22c55e",
     yellow: "#f59e0b",
@@ -120,6 +135,10 @@ function ensureLive(id: string): Live {
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
+  const search = new SearchAddon();
+  term.loadAddon(search);
+  term.attachCustomKeyEventHandler((e) => termKey(id, e));
+  term.registerLinkProvider({ provideLinks: (y, cb) => cb(fileLinks(id, term, y)) });
   term.loadAddon(
     new WebLinksAddon((_e, uri) => {
       window.open(uri, "_blank", "noopener,noreferrer");
@@ -144,11 +163,74 @@ function ensureLive(id: string): Live {
   });
   term.onTitleChange((t) => {
     const s = useTerminals.getState().sessions.find((x) => x.id === id);
-    if (s && !s.renamed && t) useTerminals.getState().patch(id, { title: t.slice(0, 40) });
+    // PowerShell and cmd call themselves by their full path: the short name says the same
+    if (s && !s.renamed && t && !/\.exe\b/i.test(t)) useTerminals.getState().patch(id, { title: t.slice(0, 40) });
   });
-  l = { term, fit, el, opened: false };
+  l = { term, fit, search, el, opened: false };
   live.set(id, l);
   return l;
+}
+
+/** Ctrl+C copies when something is selected, Ctrl+V pastes, Ctrl+F finds. False = the shell does not get the key. */
+function termKey(id: string, e: KeyboardEvent): boolean {
+  if (e.type !== "keydown" || !e.ctrlKey || e.altKey) return true;
+  const k = e.key.toLowerCase();
+  if (k === "c" && copySelection(id)) {
+    e.preventDefault();
+    return false;
+  }
+  if (k === "v") return false; // the browser pastes into xterm
+  if (k === "f" && !e.shiftKey) {
+    e.preventDefault();
+    useTerminals.setState({ finding: true });
+    return false;
+  }
+  // handled by the window: Ctrl+`, Ctrl+Shift+`, Ctrl+Shift+5
+  return !(e.code === "Backquote" || (e.shiftKey && e.code === "Digit5"));
+}
+
+export function copySelection(id: string): boolean {
+  const term = live.get(id)?.term;
+  const text = term?.getSelection();
+  if (!term || !text) return false;
+  void navigator.clipboard.writeText(text).catch(() => undefined);
+  term.clearSelection();
+  return true;
+}
+export async function pasteInto(id: string) {
+  const text = await navigator.clipboard.readText().catch(() => "");
+  if (text) live.get(id)?.term.paste(text);
+  focusSession(id);
+}
+
+const FIND = { decorations: { matchBackground: "#7a5b1e", activeMatchBackground: "#c98a1b", matchOverviewRuler: "#c98a1b", activeMatchColorOverviewRuler: "#c98a1b" } };
+export function findInSession(id: string, text: string, dir: 1 | -1): boolean {
+  const s = live.get(id)?.search;
+  if (!s) return false;
+  if (!text) {
+    s.clearDecorations();
+    return false;
+  }
+  return dir === 1 ? s.findNext(text, FIND) : s.findPrevious(text, FIND);
+}
+
+/** "src/app.ts:12:5" in the output opens that file */
+function fileLinks(id: string, term: Terminal, y: number) {
+  const line = term.buffer.active.getLine(y - 1)?.translateToString(true);
+  if (!line) return undefined;
+  const out = [];
+  for (const m of line.matchAll(/((?:[A-Za-z]:)?[\w.@/\\-]*[\w-]\.[A-Za-z]\w{0,7})(?::(\d+)|\((\d+),\d+\))(?::\d+)?/g)) {
+    const s = useTerminals.getState().sessions.find((x) => x.id === id);
+    const root = s && dataStore.get().projects.find((p) => p.id === s.projectId)?.rootPath.replace(/\\/g, "/").toLowerCase();
+    let path = m[1]!.replace(/\\/g, "/");
+    if (!root || m[0].startsWith("//") || line[m.index - 1] === "/") continue;
+    if (/^[a-z]:|^\//i.test(path)) {
+      if (!path.toLowerCase().startsWith(root + "/")) continue;
+      path = path.slice(root.length + 1);
+    }
+    out.push({ text: m[0], range: { start: { x: m.index + 1, y }, end: { x: m.index + m[0].length, y } }, activate: () => useApp.getState().openFile(path, { line: Number(m[2] ?? m[3]) }) });
+  }
+  return out;
 }
 
 /** Attach the xterm of a session into a visible container. Returns a detach fn (does not dispose). */
@@ -202,14 +284,14 @@ async function spawn(id: string) {
   st.patch(id, { status: "starting", termId: null, exitCode: null, error: undefined });
   try {
     const { cols, rows } = dims(id);
-    const { termId } = await rpc("term.create", { projectId: s.projectId, cols, rows });
+    const { termId, shell } = await rpc("term.create", { projectId: s.projectId, cols, rows, shell: s.shellId, cwd: s.cwd });
     if (!useTerminals.getState().sessions.some((x) => x.id === id)) {
       // closed while starting
       rpc("term.kill", { termId }).catch(() => {});
       return;
     }
     byTermId.set(termId, id);
-    useTerminals.getState().patch(id, { termId, status: "running" });
+    useTerminals.getState().patch(id, { termId, shell, status: "running", ...(!s.renamed && { title: shell }) });
     const buf = early.get(termId);
     if (buf) {
       early.delete(termId);
@@ -228,14 +310,66 @@ async function spawn(id: string) {
   }
 }
 
-export async function createSession(projectId: ID): Promise<string> {
+export function createSession(projectId: ID, opts: { shell?: string; cwd?: string; group?: string } = {}): string {
   const id = `t${Date.now().toString(36)}${counter++}`;
-  const n = useTerminals.getState().sessions.filter((s) => s.projectId === projectId).length + 1;
-  useTerminals.getState().add({ id, projectId, title: `Terminal ${n}`, termId: null, status: "starting", exitCode: null });
+  useTerminals.getState().add({ id, projectId, title: "terminal", group: opts.group ?? id, shellId: opts.shell, shell: "", cwd: opts.cwd, termId: null, status: "starting", exitCode: null });
   ensureLive(id);
   // spawn after the first attach had a chance to size the terminal
   setTimeout(() => void spawn(id), 30);
   return id;
+}
+
+/** Show the terminals of a project that are already running on the server, e.g. after the page was reloaded. */
+export async function adoptSessions(projectId: ID) {
+  const list = await rpc("term.list", { projectId }).catch(() => []);
+  for (const t of list) {
+    if (byTermId.has(t.termId)) continue;
+    const id = `t${t.termId}`;
+    early.delete(t.termId); // part of t.data
+    byTermId.set(t.termId, id);
+    useTerminals.getState().add({ id, projectId, title: t.shell, group: id, shell: t.shell, termId: t.termId, status: "running", exitCode: null });
+    ensureLive(id).term.write(t.data);
+  }
+}
+
+/** Type a command into the active terminal, opening one if needed. `text` gets the name of the shell, to quote for it. */
+export function runInTerminal(projectId: ID, text: (shell: string) => string) {
+  useApp.getState().openPanel("terminal");
+  const find = () => {
+    const st = useTerminals.getState();
+    const mine = st.sessions.filter((s) => s.projectId === projectId && (s.status === "running" || s.status === "starting"));
+    return mine.find((s) => s.id === st.active[projectId]) ?? mine[0];
+  };
+  const id = find()?.id ?? createSession(projectId);
+  useTerminals.getState().setActive(projectId, id);
+  const until = Date.now() + 15_000;
+  const send = () => {
+    const s = useTerminals.getState().sessions.find((x) => x.id === id);
+    if (s?.termId && s.status === "running") {
+      void rpc("term.input", { termId: s.termId, data: text(s.shell) + "\r" }).catch(() => undefined);
+      focusSession(id);
+    } else if (s?.status === "starting" && Date.now() < until) setTimeout(send, 100);
+  };
+  send();
+}
+
+const RUN: Record<string, string> = { js: "node", mjs: "node", cjs: "node", ts: "node", mts: "node", py: "python", sh: "bash", rb: "ruby", php: "php", go: "go run", lua: "lua", pl: "perl", dart: "dart", java: "java", ps1: "", bat: "", cmd: "" };
+
+/** Run a file of the project with the usual program for it; false when there is none. */
+export function runFile(projectId: ID, path: string): boolean {
+  const program = RUN[path.split(".").pop()!.toLowerCase()];
+  const root = dataStore.get().projects.find((p) => p.id === projectId)?.rootPath;
+  if (program === undefined || !root) return false;
+  // absolute, because the shell may have moved to another folder
+  const file = `${root.replace(/[\\/]+$/, "")}/${path}`;
+  runInTerminal(projectId, (shell) => {
+    if (/^(powershell|pwsh)$/i.test(shell)) return `${program || "&"} '${file.replace(/['‘’‚‛]/g, "$&$&")}'`;
+    if (/^cmd$/i.test(shell)) return `${program} "${file.replace(/\//g, "\\")}"`.trim();
+    const quoted = `'${file.replace(/'/g, "'\\''")}'`;
+    if (/\.ps1$/i.test(path)) return `powershell -File ${quoted}`;
+    return `${program || "cmd //c"} ${quoted}`;
+  });
+  return true;
 }
 
 export async function restartSession(id: string) {
@@ -274,6 +408,7 @@ export function renameSession(id: string, title: string) {
 
 /** re-apply theme to every terminal (light/dark switch) */
 export function refreshThemes() {
+  if (!live.size) return;
   const theme = terminalTheme();
   for (const l of live.values()) l.term.options.theme = theme;
 }
@@ -311,6 +446,14 @@ export function wireTerminalEvents() {
   });
   // theme switch: html class changes
   if (typeof MutationObserver !== "undefined") {
-    new MutationObserver(() => refreshThemes()).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
+    // once per frame: every colour read restyles the page when an attribute has just changed
+    let frame = 0;
+    const later = () => {
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        refreshThemes();
+      });
+    };
+    new MutationObserver(later).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
   }
 }

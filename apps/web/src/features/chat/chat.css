@@ -48,10 +48,46 @@
   50% { opacity: 1; }
 }
 
+/* steps of a turn: a dot per step, joined by a thin line */
+.tl {
+  position: relative;
+  padding: 3px 0 3px 20px;
+}
+.tl::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  left: 2px;
+  top: 10px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dot, var(--color-faint));
+}
+.tl::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--color-line);
+}
+.tl-list > .tl:first-child::after { top: 10px; }
+.tl-list > .tl:last-child::after { bottom: auto; height: 10px; }
+.tl-list > .tl:first-child:last-child::after { display: none; }
+.tl-cont { padding-top: 0; }
+.tl-cont::before { display: none; }
+.tl[data-tone="ok"] { --dot: var(--color-ok); }
+.tl[data-tone="warn"] { --dot: var(--color-warn); }
+.tl[data-tone="err"] { --dot: var(--color-err); }
+.tl[data-tone="live"] { --dot: var(--color-fg); }
+.tl[data-tone="live"]::before { animation: chat-pulse 1.2s ease-in-out infinite; }
+
 /* markdown */
 .chat-md {
   line-height: 1.6;
-  font-size: 13.5px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .chat-md > :first-child { margin-top: 0; }

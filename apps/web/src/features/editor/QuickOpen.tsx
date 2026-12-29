@@ -30,7 +30,7 @@ function Highlight({ text, q }: { text: string; q: string }) {
     <>
       {parts.map((p, i) =>
         p.m ? (
-          <span key={i} className="font-semibold text-accent">
+          <span key={i} className="font-semibold text-clay">
             {p.s}
           </span>
         ) : (

@@ -9,7 +9,7 @@
  * `claude auth login --claudeai [--email <e>]` (interactive OAuth login, prints the authorize URL and
  * "Paste code here if prompted >").
  */
-import type { ModelInfo, ToolCallStatus } from "@hipide/shared";
+import type { LimitWindow, ModelInfo, ToolCallStatus } from "@hipide/shared";
 import {
   query,
   type CanUseTool,
@@ -98,6 +98,8 @@ export function createClaudeCodeProvider(ctx: AppContext): Provider {
       return login.submitCode(loginId, code);
     },
 
+    limits: claudeLimits,
+
     async run(input, onEvent) {
       await runClaudeCode(ctx, input, onEvent, true);
     },
@@ -105,7 +107,30 @@ export function createClaudeCodeProvider(ctx: AppContext): Provider {
 }
 
 /** Ask Claude Code for the logged-in account without sending any prompt to the model. */
-async function sdkAccountInfo(account: AccountWithSecret): Promise<{ email?: string; subscriptionType?: string; tokenSource?: string }> {
+const sdkAccountInfo = (account: AccountWithSecret): Promise<{ email?: string; subscriptionType?: string; tokenSource?: string }> => askSdk(account, (q) => q.accountInfo());
+
+/** 5-hour and weekly windows, the same numbers as Claude Code's /usage */
+async function claudeLimits(account: AccountWithSecret): Promise<{ plan?: string; windows: LimitWindow[] } | null> {
+  const res = await askSdk(account, (q) => q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }));
+  const plan = res.subscription_type ?? undefined;
+  if (!res.rate_limits) return plan ? { plan, windows: [] } : null;
+  const windows: LimitWindow[] = [];
+  for (const [id, label] of CLAUDE_WINDOWS) {
+    const w = (res.rate_limits as Record<string, { utilization?: number | null; resets_at?: string | null } | null | undefined>)[id];
+    if (!w || w.utilization == null) continue;
+    const resetsAt = w.resets_at ? Date.parse(w.resets_at) : NaN;
+    windows.push({ id, label, usedPercent: w.utilization, ...(Number.isFinite(resetsAt) ? { resetsAt } : {}) });
+  }
+  return { plan, windows };
+}
+const CLAUDE_WINDOWS: Array<[string, string]> = [
+  ["five_hour", "5 giờ"],
+  ["seven_day", "Tuần"],
+  ["seven_day_opus", "Tuần · Opus"],
+  ["seven_day_sonnet", "Tuần · Sonnet"],
+];
+
+async function askSdk<T>(account: AccountWithSecret, ask: (q: ReturnType<typeof query>) => Promise<T>): Promise<T> {
   const ac = new AbortController();
   let release!: () => void;
   const hold = new Promise<void>((r) => (release = r));
@@ -125,7 +150,7 @@ async function sdkAccountInfo(account: AccountWithSecret): Promise<{ email?: str
   });
   const timer = setTimeout(() => ac.abort(), 30_000);
   try {
-    return await q.accountInfo();
+    return await ask(q);
   } finally {
     clearTimeout(timer);
     release();
@@ -344,6 +369,7 @@ async function runClaudeCode(ctx: AppContext, input: RunInput, onEvent: (e: Prov
       stderrTail = (stderrTail + d).slice(-4000);
     },
     ...(input.model && input.model !== "default" ? { model: input.model } : {}),
+    ...(input.effort ? { effort: input.effort } : {}),
     ...(resume ? { resume } : {}),
     ...(opts.binPath ? { pathToClaudeCodeExecutable: opts.binPath } : {}),
   };
@@ -446,6 +472,7 @@ async function runClaudeCode(ctx: AppContext, input: RunInput, onEvent: (e: Prov
             usage: {
               inputTokens: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
               outputTokens: u.output_tokens ?? 0,
+              cachedTokens: u.cache_read_input_tokens ?? 0,
               ...(typeof m.total_cost_usd === "number" ? { costUsd: m.total_cost_usd } : {}),
             },
           });

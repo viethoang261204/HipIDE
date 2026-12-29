@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, ListCollapse, Regex, Search, X } from "lucide-react";
+import { ChevronDown, ChevronRight, ListCollapse, Regex, Search } from "lucide-react";
 import type { ID, SearchHit } from "@hipide/shared";
 import { rpc } from "@/lib/rpc";
+import { useApp } from "@/stores/app";
 import { cn, Spinner } from "@/components/ui";
 import { useEditor } from "./store";
 import { FileIcon, basename, dirname } from "./fileIcons";
@@ -38,10 +39,10 @@ function Preview({ text, query, regex }: { text: string; query: string; regex: b
   );
 }
 
-/** Ctrl+Shift+F side panel: project-wide text search, results grouped by file. */
+/** Search side bar (Ctrl+Shift+F): project-wide text search, results grouped by file. */
 export function FindInFiles({ projectId }: { projectId: ID }) {
   const focusNonce = useEditor((s) => s.searchFocusNonce);
-  const setOpen = useEditor((s) => s.setSearchOpen);
+  const wanted = useEditor((s) => s.searchGlob);
   const [query, setQuery] = useState("");
   const [regex, setRegex] = useState(false);
   const [glob, setGlob] = useState("");
@@ -61,6 +62,12 @@ export function FindInFiles({ projectId }: { projectId: ID }) {
     }, 0);
     return () => clearTimeout(t);
   }, [focusNonce]);
+  useEffect(() => {
+    if (!wanted) return;
+    setGlob(wanted);
+    setShowGlob(true);
+    useEditor.setState({ searchGlob: "" });
+  }, [wanted]);
 
   useEffect(() => {
     const q = query;
@@ -104,6 +111,7 @@ export function FindInFiles({ projectId }: { projectId: ID }) {
     const key = `${h.path}:${h.line}:${h.col}`;
     setSelected(key);
     const endCol = regex ? undefined : h.col + query.length;
+    useApp.getState().setView("editor");
     useEditor.getState().open(projectId, h.path, { kind: "file", preview: !pin, line: h.line, col: Math.max(1, h.col), endCol });
   };
 
@@ -116,32 +124,16 @@ export function FindInFiles({ projectId }: { projectId: ID }) {
     });
 
   return (
-    <div className="flex h-full min-w-0 flex-col border-r border-line bg-panel">
-      <div className="flex h-9 shrink-0 items-center gap-1 px-3 text-[11px] font-medium text-muted">
-        <span className="flex-1">Search</span>
-        <button
-          title="Collapse all"
-          className="rounded p-1 hover:bg-hover hover:text-fg"
-          onClick={() => setCollapsed(new Set(groups.map(([p]) => p)))}
-        >
-          <ListCollapse size={13} />
-        </button>
-        <button title="Close (Esc)" className="rounded p-1 hover:bg-hover hover:text-fg" onClick={() => setOpen(false)}>
-          <X size={13} />
-        </button>
-      </div>
+    <div className="flex h-full min-w-0 flex-col bg-panel">
       <div className="space-y-1.5 px-2 pb-2">
-        <div className="flex items-center rounded-md bg-elev focus-within:border-accent">
+        <div className="flex items-center rounded-md bg-elev focus-within:border-clay">
           <Search size={13} className="ml-2 shrink-0 text-faint" />
           <input
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.preventDefault();
-                setOpen(false);
-              } else if (e.key === "Enter" && hits[0]) {
+              if (e.key === "Enter" && hits[0]) {
                 e.preventDefault();
                 openHit(hits[0], false);
               }
@@ -153,14 +145,14 @@ export function FindInFiles({ projectId }: { projectId: ID }) {
           <button
             title="Use regular expression"
             onClick={() => setRegex((v) => !v)}
-            className={cn("mr-1 rounded p-0.5", regex ? "bg-accent/25 text-accent" : "text-faint hover:text-fg")}
+            className={cn("mr-1 rounded p-0.5", regex ? "bg-accent/25 text-clay" : "text-faint hover:text-fg")}
           >
             <Regex size={13} />
           </button>
           <button
             title="Files to include / exclude"
             onClick={() => setShowGlob((v) => !v)}
-            className={cn("mr-1 rounded px-1 text-[11px] font-semibold", showGlob || glob ? "text-accent" : "text-faint hover:text-fg")}
+            className={cn("mr-1 rounded px-1 text-[11px] font-semibold", showGlob || glob ? "text-clay" : "text-faint hover:text-fg")}
           >
             …
           </button>
@@ -171,7 +163,7 @@ export function FindInFiles({ projectId }: { projectId: ID }) {
             onChange={(e) => setGlob(e.target.value)}
             placeholder="files: e.g. src/**/*.ts, !**/*.test.ts"
             spellCheck={false}
-            className="h-7 w-full rounded-md border border-line bg-elev px-2 text-[12px] text-fg outline-none placeholder:text-faint focus:border-accent"
+            className="h-7 w-full rounded-md border border-line bg-elev px-2 text-[12px] text-fg outline-none placeholder:text-faint focus:border-clay"
           />
         )}
         <div className="flex h-4 items-center gap-1.5 px-0.5 text-[11px] text-muted">
@@ -190,6 +182,11 @@ export function FindInFiles({ projectId }: { projectId: ID }) {
               <span>No results</span>
             )
           ) : null}
+          {groups.length > 0 && (
+            <button title="Collapse all" aria-label="Collapse all" className="ml-auto rounded p-0.5 hover:bg-hover hover:text-fg" onClick={() => setCollapsed(new Set(groups.map(([p]) => p)))}>
+              <ListCollapse size={13} />
+            </button>
+          )}
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto pb-2 text-[12.5px]">

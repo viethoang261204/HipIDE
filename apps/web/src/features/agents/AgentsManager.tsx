@@ -75,7 +75,7 @@ export function AgentsManager() {
       <div className="flex items-start gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-base font-semibold">
-            <Users className="h-4 w-4 text-accent" /> Agents
+            <Users className="h-4 w-4 text-clay" /> Agents
           </h2>
           <p className="mt-0.5 text-xs text-muted">Your team. Each agent has its own role, model/account, tools and permission level.</p>
         </div>
@@ -332,7 +332,7 @@ function TemplatePicker({ open, onClose, existing }: { open: boolean; onClose():
                     return n;
                   })
                 }
-                className={cn("flex items-start gap-2.5 rounded-lg border p-2.5 text-left transition-colors", on ? "border-accent bg-accent/10" : "border-transparent bg-elev hover:bg-hover")}
+                className={cn("flex items-start gap-2.5 rounded-lg border p-2.5 text-left transition-colors", on ? "border-clay bg-accent/10" : "border-transparent bg-elev hover:bg-hover")}
               >
                 <AgentAvatar avatar={t.avatar} color={t.color} size={30} />
                 <div className="min-w-0 flex-1">

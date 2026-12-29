@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { AgentProfile, AgentRole, ID, PermissionMode, Thread, ThreadMode } from "@hipide/shared";
+import { CHAT_MODES, EFFORTS, type AgentProfile, type AgentRole, type ID, type PermissionMode, type Thread, type ThreadMode } from "@hipide/shared";
 import { RpcError, type AppContext } from "../core/context.ts";
 import { AGENT_AVATARS, AGENT_COLORS, allTemplates, defaultSystemPrompt } from "./templates.ts";
 
@@ -128,12 +128,39 @@ export function registerDbRpc(ctx: AppContext): void {
     };
   });
 
+  const chatOptions = (p: Partial<Pick<Thread, "chatMode" | "effort" | "model">>): Partial<Thread> => {
+    const out: Partial<Thread> = {};
+    if (p.chatMode !== undefined) {
+      if (p.chatMode !== null && !CHAT_MODES.includes(p.chatMode)) throw new RpcError("invalid_params", `Unknown chatMode: ${String(p.chatMode)}`);
+      out.chatMode = p.chatMode;
+    }
+    if (p.effort !== undefined) {
+      if (p.effort !== null && !EFFORTS.includes(p.effort)) throw new RpcError("invalid_params", `Unknown effort: ${String(p.effort)}`);
+      out.effort = p.effort;
+    }
+    if (p.model !== undefined) out.model = str(p.model, "model", { max: 200 }) || null;
+    return out;
+  };
+
+  rpc.register("usage.summary", (params) => {
+    const days = Number(params?.days);
+    let since: number | undefined;
+    if (Number.isFinite(days) && days >= 1) {
+      const d = new Date();
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() - (Math.floor(days) - 1));
+      since = d.getTime();
+    }
+    return repos.usage.summary({ since, projectId: str(params?.projectId, "projectId") });
+  });
+
   rpc.register("threads.create", (params) => {
     const project = requireProject(str(params?.projectId, "projectId", { required: true })!);
     const mode: ThreadMode = params.mode === "team" ? "team" : "solo";
     if (params.mode !== undefined && params.mode !== "solo" && params.mode !== "team") {
       throw new RpcError("invalid_params", `"mode" must be "solo" or "team"`);
     }
+    const own = chatOptions(params);
     const settings = repos.settings.get();
     const agents = repos.agents.list();
     const enabled = agents.filter((a) => a.enabled);
@@ -173,6 +200,7 @@ export function registerDbRpc(ctx: AppContext): void {
       mode,
       participantAgentIds: participants,
       leadAgentId,
+      ...own,
       status: "idle",
       archived: false,
       pinned: false,
@@ -184,7 +212,7 @@ export function registerDbRpc(ctx: AppContext): void {
   rpc.register("threads.update", (params) => {
     const cur = requireThread(params?.id);
     const p = params.patch ?? {};
-    const patch: Partial<Thread> = {};
+    const patch: Partial<Thread> = chatOptions(p);
     if (p.title !== undefined) patch.title = str(p.title, "title", { required: true, max: 300 });
     if (p.mode !== undefined) {
       if (p.mode !== "solo" && p.mode !== "team") throw new RpcError("invalid_params", `"mode" must be "solo" or "team"`);

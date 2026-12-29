@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Command } from "cmdk";
 import {
+  Blocks,
   Bot,
+  ChartColumn,
   Code2,
   FileCode2,
   FolderGit2,
@@ -25,12 +27,14 @@ import {
 import type { Settings } from "@hipide/shared";
 import { Spinner, toast } from "@/components/ui";
 import { rpc } from "@/lib/rpc";
-import { useApp, type RightPanel, type SettingsTab } from "@/stores/app";
+import { useApp, type SettingsTab, type SidePanel } from "@/stores/app";
 import { dataStore, useProjects, useThreads } from "@/stores/data";
 import { openThread } from "@/lib/actions";
 import { basename, dirname, shortTime } from "@/lib/format";
 import { Kbd, MOD, StatusDot } from "./bits";
 import { useShell } from "./shellStore";
+import { newTerminal, openFilePicker } from "./MenuBar";
+import { useEditor } from "@/features/editor/store";
 
 export function CommandPalette() {
   const open = useApp((s) => s.commandPaletteOpen);
@@ -85,10 +89,7 @@ function PaletteInner() {
     fn();
   };
 
-  const setPanel = (p: Exclude<RightPanel, null>) => {
-    useApp.getState().setRightPanel(p);
-    useShell.getState().setLastRightPanel(p);
-  };
+  const setPanel = (p: SidePanel) => useApp.getState().openSide(p);
   const setTheme = (theme: Settings["theme"]) =>
     dataStore.updateSettings({ theme }).catch((e) => toast.error("Could not change theme", { description: String(e?.message ?? e) }));
 
@@ -165,13 +166,25 @@ function PaletteInner() {
                     <FolderOpen size={15} className="shrink-0 text-muted" />
                     <span className="truncate">{p.name}</span>
                     <span className="min-w-0 flex-1 truncate text-[11.5px] text-faint">{p.rootPath}</span>
-                    {p.id === projectId && <span className="text-[11px] text-accent">current</span>}
+                    {p.id === projectId && <span className="text-[11px] text-clay">current</span>}
                   </Command.Item>
                 ))}
               </Command.Group>
             )}
 
             <Command.Group heading="View">
+              <Item icon={<FileCode2 size={15} />} shortcut={[MOD, "P"]} keywords={["open", "quick"]} onSelect={run(openFilePicker)}>
+                Go to file…
+              </Item>
+              <Item icon={<Search size={15} />} shortcut={[MOD, "Shift", "F"]} keywords={["grep", "text"]} onSelect={run(() => useEditor.getState().focusSearch())}>
+                Find in files
+              </Item>
+              <Item icon={<PanelBottom size={15} />} keywords={["shell", "powershell", "bash", "console"]} onSelect={run(() => newTerminal())}>
+                New terminal
+              </Item>
+              <Item icon={<PanelBottom size={15} />} shortcut={[MOD, "Shift", "M"]} keywords={["errors", "warnings"]} onSelect={run(() => useApp.getState().openPanel("problems"))}>
+                Panel: Problems
+              </Item>
               <Item icon={<MessageSquare size={15} />} onSelect={run(() => useApp.getState().setView("chat"))}>
                 Show chat
               </Item>
@@ -196,8 +209,11 @@ function PaletteInner() {
               <Item icon={<FolderGit2 size={15} />} keywords={["source control", "commit"]} onSelect={run(() => setPanel("git"))}>
                 Panel: Git
               </Item>
-              <Item icon={<PanelRight size={15} />} shortcut={[MOD, "Alt", "B"]} onSelect={run(() => useApp.getState().setRightPanel(null))}>
-                Close side panel
+              <Item icon={<Blocks size={15} />} shortcut={[MOD, "Shift", "X"]} keywords={["plugin", "theme", "live server", "prettier"]} onSelect={run(() => setPanel("extensions"))}>
+                Panel: Extensions
+              </Item>
+              <Item icon={<PanelRight size={15} />} shortcut={[MOD, "Alt", "B"]} keywords={["split", "beside"]} onSelect={run(() => useApp.getState().toggleChatBeside())}>
+                Toggle chat next to the editor
               </Item>
             </Command.Group>
 
@@ -226,6 +242,7 @@ function PaletteInner() {
 
 const SETTINGS_TABS: Array<{ tab: SettingsTab; label: string; icon: ReactNode; keywords: string[] }> = [
   { tab: "accounts", label: "AI accounts", icon: <KeyRound size={15} />, keywords: ["api key", "provider", "login", "claude", "openai", "gemini"] },
+  { tab: "usage", label: "Usage", icon: <ChartColumn size={15} />, keywords: ["tokens", "cost", "limit", "quota"] },
   { tab: "connectors", label: "Connectors", icon: <Plug size={15} />, keywords: ["google", "github", "mcp", "drive"] },
   { tab: "agents", label: "Agents", icon: <Bot size={15} />, keywords: ["team", "roles", "prompt"] },
   { tab: "general", label: "General", icon: <SlidersHorizontal size={15} />, keywords: ["preferences", "language"] },

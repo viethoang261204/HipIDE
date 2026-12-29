@@ -33,7 +33,7 @@ const AgentNodeView = memo(function AgentNodeView({ data }: NodeProps<AgentNode>
     <div
       className={cn(
         "flex w-[132px] items-center gap-1.5 rounded-lg border bg-panel px-2 py-1.5 shadow-lg transition-colors",
-        active ? (waiting ? "border-warn/70" : "border-accent/70") : run?.status === "error" ? "border-err/60" : "border-line",
+        active ? (waiting ? "border-warn/70" : "border-clay/70") : run?.status === "error" ? "border-err/60" : "border-line",
       )}
       style={active && !waiting ? { boxShadow: "0 0 0 1px var(--color-accent-2)" } : undefined}
     >
@@ -177,7 +177,7 @@ export function TeamGraph({ threadId, height = 260, tasks: tasksProp }: { thread
         animated: live,
         label: e.kind === "task" ? `${e.n} task${e.n > 1 ? "s" : ""}${e.open ? ` · ${e.open} open` : ""}` : `${e.n} msg${e.n > 1 ? "s" : ""}`,
         labelStyle: { fill: "#c9cfdd", fontSize: 9.5 },
-        labelBgStyle: { fill: "#202125", fillOpacity: 0.9 },
+        labelBgStyle: { fill: "#181818", fillOpacity: 0.9 },
         labelBgPadding: [4, 2] as [number, number],
         labelBgBorderRadius: 4,
         style: { stroke: color, strokeWidth: live ? 1.8 : 1.2, strokeDasharray: e.kind === "msg" ? "4 3" : undefined, opacity: live ? 1 : 0.65 },

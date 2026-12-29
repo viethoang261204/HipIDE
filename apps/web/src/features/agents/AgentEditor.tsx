@@ -248,7 +248,7 @@ export function AgentEditor({ agentId, open, onClose, initial }: { agentId: ID |
                 <button
                   key={a}
                   onClick={() => set("avatar", a)}
-                  className={cn("flex h-7 w-7 items-center justify-center rounded text-sm hover:bg-hover", form.avatar === a && "bg-accent/25 ring-1 ring-accent")}
+                  className={cn("flex h-7 w-7 items-center justify-center rounded text-sm hover:bg-hover", form.avatar === a && "bg-accent/25 ring-1 ring-clay")}
                 >
                   <AgentAvatar avatar={a} size={22} className="bg-transparent" />
                 </button>
@@ -328,7 +328,7 @@ export function AgentEditor({ agentId, open, onClose, initial }: { agentId: ID |
                     onClick={() => set("model", m.id)}
                     className={cn(
                       "rounded border px-1.5 py-0.5 text-[10.5px]",
-                      form.model === m.id ? "border-accent bg-accent/15 text-accent" : "border-line text-muted hover:text-fg",
+                      form.model === m.id ? "border-clay bg-accent/15 text-clay" : "border-line text-muted hover:text-fg",
                     )}
                   >
                     {m.label || m.id}
@@ -350,11 +350,11 @@ export function AgentEditor({ agentId, open, onClose, initial }: { agentId: ID |
                   onClick={() => set("permissionMode", p.value)}
                   className={cn(
                     "rounded-lg border p-2 text-left transition-colors",
-                    form.permissionMode === p.value ? "border-accent bg-accent/10" : "border-transparent bg-elev hover:bg-hover",
+                    form.permissionMode === p.value ? "border-clay bg-accent/10" : "border-transparent bg-elev hover:bg-hover",
                   )}
                 >
                   <div className="flex items-center gap-1 text-xs font-semibold text-fg">
-                    {form.permissionMode === p.value && <Check className="h-3 w-3 text-accent" />}
+                    {form.permissionMode === p.value && <Check className="h-3 w-3 text-clay" />}
                     {p.label}
                   </div>
                   <div className="mt-0.5 text-[10.5px] leading-snug text-muted">{p.desc}</div>
@@ -492,7 +492,7 @@ function Checkbox({ checked, partial }: { checked: boolean; partial?: boolean })
     <span
       className={cn(
         "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[4px] border",
-        checked ? "border-accent bg-accent text-on-accent" : partial ? "border-accent bg-accent/30" : "border-line bg-elev",
+        checked ? "border-clay bg-accent text-on-accent" : partial ? "border-clay bg-accent/30" : "border-line bg-elev",
       )}
     >
       {checked && <Check className="h-2.5 w-2.5" strokeWidth={3} />}

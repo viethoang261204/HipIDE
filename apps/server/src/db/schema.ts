@@ -150,6 +150,45 @@ const MIGRATIONS: string[] = [
     updated_at  INTEGER NOT NULL
   );
   `,
+  // v2 – per-chat mode / effort / model, and a usage log that outlives deleted chats
+  `
+  ALTER TABLE threads ADD COLUMN chat_mode TEXT;
+  ALTER TABLE threads ADD COLUMN effort TEXT;
+  ALTER TABLE threads ADD COLUMN model TEXT;
+  ALTER TABLE runs ADD COLUMN account_id TEXT;
+  ALTER TABLE runs ADD COLUMN model TEXT;
+  ALTER TABLE runs ADD COLUMN chat_mode TEXT;
+
+  CREATE TABLE IF NOT EXISTS usage_log (
+    run_id         TEXT PRIMARY KEY,
+    thread_id      TEXT NOT NULL,
+    thread_title   TEXT NOT NULL DEFAULT '',
+    project_id     TEXT,
+    agent_id       TEXT NOT NULL,
+    agent_name     TEXT NOT NULL DEFAULT '',
+    account_id     TEXT,
+    account_label  TEXT NOT NULL DEFAULT '',
+    kind           TEXT,
+    model          TEXT NOT NULL DEFAULT '',
+    input_tokens   INTEGER NOT NULL DEFAULT 0,
+    cached_tokens  INTEGER NOT NULL DEFAULT 0,
+    output_tokens  INTEGER NOT NULL DEFAULT 0,
+    cost_usd       REAL,
+    created_at     INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_log(created_at);
+
+  INSERT OR IGNORE INTO usage_log
+    SELECT r.id, r.thread_id, COALESCE(t.title, ''), t.project_id, r.agent_id, COALESCE(a.name, ''), a.account_id, COALESCE(c.label, ''), c.kind,
+           COALESCE(a.model, c.default_model, ''),
+           COALESCE(json_extract(r.usage, '$.inputTokens'), 0), 0, COALESCE(json_extract(r.usage, '$.outputTokens'), 0),
+           json_extract(r.usage, '$.costUsd'), r.started_at
+    FROM runs r
+    LEFT JOIN threads t ON t.id = r.thread_id
+    LEFT JOIN agents a ON a.id = r.agent_id
+    LEFT JOIN accounts c ON c.id = a.account_id
+    WHERE r.usage IS NOT NULL;
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

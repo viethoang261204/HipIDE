@@ -1,13 +1,16 @@
 /**
  * Workspace service: files, search, watching, git, terminals and command execution.
  */
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
-import type { FileContent, FileNode, GitCommit, GitStatus, ID, SearchHit } from "@hipide/shared";
+import path from "node:path";
+import type { FileContent, FileNode, GitCommit, GitStatus, ID, SearchHit, TimelineEntry } from "@hipide/shared";
 import type { AppContext, WorkspaceService } from "../core/context.ts";
 import { RpcError } from "../core/context.ts";
 import { IgnoreRules } from "./ignore-rules.ts";
 import {
+  copyEntry,
   createEntry,
   deleteEntry,
   fuzzyFind,
@@ -22,7 +25,8 @@ import {
 import { GitOps } from "./git.ts";
 import { ProjectWatcher } from "./watcher.ts";
 import { TerminalManager } from "./terminals.ts";
-import { runCommand, shellInfo, type ExecResult } from "./exec.ts";
+import { runCommand, shellInfo, terminalShells, type ExecResult } from "./exec.ts";
+import { LocalHistory } from "./history.ts";
 import { resolveInside, toPosixRel } from "./paths.ts";
 
 export { shellInfo } from "./exec.ts";
@@ -56,6 +60,23 @@ const MAX_READ_TEXT = 5 * 1024 * 1024;
 export function createWorkspaceService(ctx: AppContext): WorkspaceServiceImpl {
   const states = new Map<ID, ProjectState>();
   const terminals = new TerminalManager(ctx.bus, ctx.log);
+  const history = new LocalHistory(path.join(ctx.config.dataDir, "history"));
+
+  /** write a file and keep the old and the new text in the local history */
+  async function write(projectId: ID, relPath: string, content: string, kind: "save" | "agent"): Promise<number> {
+    const root = rootOf(projectId);
+    const abs = resolveInside(root, relPath);
+    const st = await fsp.stat(abs).catch(() => null);
+    const before = st?.isFile() && st.size <= MAX_READ_TEXT ? await fsp.readFile(abs, "utf8").catch(() => null) : null;
+    const mtime = await writeFileContent(root, relPath, content);
+    try {
+      if (!before?.includes("\0")) history.record(projectId, toPosixRel(path.relative(path.resolve(root), abs)), before, st?.mtimeMs ?? mtime, content, kind);
+    } catch (e) {
+      ctx.log.warn("[workspace] local history failed", e); // the file itself is saved
+    }
+    notifyChanged(projectId, [relPath], !st);
+    return mtime;
+  }
 
   function rootOf(projectId: ID): string {
     const p = ctx.repos.projects.get(projectId);
@@ -133,6 +154,7 @@ export function createWorkspaceService(ctx: AppContext): WorkspaceServiceImpl {
     const s = states.get(id);
     states.delete(id);
     terminals.killProject(id);
+    history.forget(id);
     void s?.watcher?.close();
   });
 
@@ -154,10 +176,7 @@ export function createWorkspaceService(ctx: AppContext): WorkspaceServiceImpl {
       return fsp.readFile(abs, "utf8");
     },
     async writeText(projectId, relPath, content) {
-      const root = rootOf(projectId);
-      const existed = fs.existsSync(resolveInside(root, relPath));
-      await writeFileContent(root, relPath, content);
-      notifyChanged(projectId, [relPath], !existed);
+      await write(projectId, relPath, content, "agent");
     },
     async diff(projectId, relPath) {
       try {
@@ -209,18 +228,24 @@ export function createWorkspaceService(ctx: AppContext): WorkspaceServiceImpl {
   // expose terminals to the RPC layer without widening the public type
   (svc as any)[TERMS] = terminals;
   (svc as any)[NOTIFY] = notifyChanged;
+  (svc as any)[WRITE] = write;
+  (svc as any)[HISTORY] = history;
   (svc as any)[ENSURE] = ensureWatcher;
   return svc;
 }
 
 const TERMS = Symbol.for("hipide.workspace.terminals");
 const NOTIFY = Symbol.for("hipide.workspace.notify");
+const WRITE = Symbol.for("hipide.workspace.write");
+const HISTORY = Symbol.for("hipide.workspace.history");
 const ENSURE = Symbol.for("hipide.workspace.ensure");
 
 export function registerWorkspaceRpc(ctx: AppContext): void {
   const ws = ctx.workspace as WorkspaceServiceImpl;
   const terminals = (ws as any)[TERMS] as TerminalManager;
   const notify = (ws as any)[NOTIFY] as (projectId: ID, paths: string[], structural?: boolean) => void;
+  const write = (ws as any)[WRITE] as (projectId: ID, relPath: string, content: string, kind: "save" | "agent") => Promise<number>;
+  const history = (ws as any)[HISTORY] as LocalHistory;
   const ensure = (ws as any)[ENSURE] as (projectId: ID) => ProjectState;
   if (!terminals || !notify || !ensure) throw new Error("registerWorkspaceRpc: ctx.workspace must be created by createWorkspaceService");
   const r = ctx.rpc;
@@ -230,13 +255,7 @@ export function registerWorkspaceRpc(ctx: AppContext): void {
   // files
   r.register("fs.tree", (p) => ws.tree(p.projectId, p.path, p.depth));
   r.register("fs.read", (p) => ws.read(p.projectId, p.path));
-  r.register("fs.write", async (p) => {
-    const root = ws.rootOf(p.projectId);
-    const existed = fs.existsSync(resolveInside(root, p.path));
-    const mtime = await writeFileContent(root, p.path, p.content ?? "");
-    notify(p.projectId, [p.path], !existed);
-    return { ok: true as const, mtime };
-  });
+  r.register("fs.write", async (p) => ({ ok: true as const, mtime: await write(p.projectId, p.path, p.content ?? "", "save") }));
   r.register("fs.create", async (p) => {
     await createEntry(ws.rootOf(p.projectId), p.path, p.type === "dir" ? "dir" : "file");
     notify(p.projectId, [p.path], true);
@@ -244,8 +263,53 @@ export function registerWorkspaceRpc(ctx: AppContext): void {
   });
   r.register("fs.rename", async (p) => {
     await renameEntry(ws.rootOf(p.projectId), p.from, p.to);
+    history.rename(p.projectId, toPosixRel(p.from), toPosixRel(p.to));
     notify(p.projectId, [p.from, p.to], true);
     return { ok: true as const };
+  });
+  r.register("fs.copy", async (p) => {
+    const to = await copyEntry(ws.rootOf(p.projectId), p.from, p.to);
+    notify(p.projectId, [to], true);
+    return { path: to };
+  });
+  r.register("fs.reveal", (p) => {
+    const abs = resolveInside(ws.rootOf(p.projectId), p.path);
+    if (!fs.existsSync(abs)) throw new RpcError("not_found", `Not found: ${p.path}`);
+    const win = process.platform === "win32";
+    const child = win
+      ? spawn("explorer.exe", [`/select,"${abs}"`], { windowsVerbatimArguments: true, detached: true, stdio: "ignore" })
+      : process.platform === "darwin"
+        ? spawn("open", ["-R", abs], { detached: true, stdio: "ignore" })
+        : spawn("xdg-open", [path.dirname(abs)], { detached: true, stdio: "ignore" });
+    child.on("error", (e) => ctx.log.warn("[workspace] reveal failed", e));
+    child.unref();
+    return { ok: true as const };
+  });
+
+  // timeline: commits and saves of one file, newest first
+  r.register("timeline.list", async (p) => {
+    const rel = toPosixRel(p.path);
+    resolveInside(ws.rootOf(p.projectId), rel);
+    const commits = (await git(p.projectId).fileLog(rel)).map((c): TimelineEntry => ({ id: `git:${c.hash}`, source: "git", time: Date.parse(c.date), label: c.message, author: c.author }));
+    const saves = history.list(p.projectId, rel).map((v): TimelineEntry => ({ id: v.id, source: v.kind, time: v.time }));
+    return [...saves, ...commits].sort((a, b) => b.time - a.time);
+  });
+  r.register("timeline.read", async (p) => {
+    const rel = toPosixRel(p.path);
+    resolveInside(ws.rootOf(p.projectId), rel);
+    const gone = () => new RpcError("not_found", "This version is no longer available");
+    if (p.id.startsWith("git:")) {
+      const log = await git(p.projectId).fileLog(rel);
+      const i = log.findIndex((c) => c.hash === p.id.slice(4));
+      if (i < 0) throw gone();
+      const at = (c?: (typeof log)[number]) => (c ? git(p.projectId).show(c.hash, c.path) : null);
+      return { after: await at(log[i]), before: await at(log[i + 1]) };
+    }
+    const list = history.list(p.projectId, rel);
+    const i = list.findIndex((v) => v.id === p.id);
+    const after = i < 0 ? null : history.read(p.projectId, p.id);
+    if (after === null) throw gone();
+    return { after, before: list[i + 1] ? history.read(p.projectId, list[i + 1]!.id) : null };
   });
   r.register("fs.delete", async (p) => {
     await deleteEntry(ws.rootOf(p.projectId), p.path);
@@ -291,6 +355,7 @@ export function registerWorkspaceRpc(ctx: AppContext): void {
     return { hash };
   });
   r.register("git.log", (p) => git(p.projectId).log(p.limit ?? 50));
+  r.register("git.blame", (p) => git(p.projectId).blame(p.path));
   r.register("git.init", async (p) => {
     await git(p.projectId).init();
     gitChanged(p.projectId);
@@ -301,8 +366,13 @@ export function registerWorkspaceRpc(ctx: AppContext): void {
   r.register("term.create", (p) => {
     const root = ws.rootOf(p.projectId);
     if (!fs.existsSync(root)) throw new RpcError("not_found", `Project folder does not exist: ${root}`);
-    return { termId: terminals.create(p.projectId, root, p.cols, p.rows, p.shell) };
+    let cwd = resolveInside(root, p.cwd);
+    if (!fs.existsSync(cwd)) cwd = root;
+    else if (!fs.statSync(cwd).isDirectory()) cwd = path.dirname(cwd);
+    return terminals.create(p.projectId, cwd, p.cols, p.rows, p.shell);
   });
+  r.register("term.list", (p) => terminals.list(p.projectId));
+  r.register("term.shells", () => terminalShells());
   r.register("term.input", (p) => {
     terminals.input(p.termId, p.data);
     return { ok: true as const };

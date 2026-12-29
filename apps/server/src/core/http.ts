@@ -18,8 +18,12 @@ export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:\d+)?$/i;
 const APP_ORIGIN = /^(vscode-webview|vscode-file|file|app|tauri):\/\//i;
 
+/** Ports serving the user's own pages (Live Server): localhost, but not allowed to drive HipIDE. */
+export const untrustedPorts = new Set<number>();
+
 export function isAllowedOrigin(origin: string | undefined, publicUrl: string): boolean {
   if (!origin || origin === "null") return true; // same-origin, curl, electron file://
+  if (LOCAL_ORIGIN.test(origin) && untrustedPorts.has(Number(origin.split(":").pop()))) return false;
   if (LOCAL_ORIGIN.test(origin) || APP_ORIGIN.test(origin)) return true;
   try {
     return new URL(publicUrl).origin === origin;

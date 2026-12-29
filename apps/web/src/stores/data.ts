@@ -3,6 +3,7 @@
  * One zustand store, loaded on connect, live-updated from bus events, refetched on reconnect.
  * Every feature imports the hooks below; selectors return stable references.
  */
+import { desktop } from "@/app/desktop";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import type { AgentProfile, AgentRun, ApprovalRequest, Connector, ID, Project, ProviderAccount, Settings, Thread } from "@hipide/shared";
@@ -68,7 +69,9 @@ export const dataStore = {
     applyRun(r);
   },
   /** optimistic settings update; reverts on failure */
-  async updateSettings(patch: Partial<Settings>): Promise<Settings> {
+  async updateSettings(input: Partial<Settings>): Promise<Settings> {
+    // picking dark / light / system leaves the colour theme of an extension
+    const patch: Partial<Settings> = input.theme && !("colorTheme" in input) ? { ...input, colorTheme: null } : input;
     const prev = useData.getState().settings;
     if (prev) useData.setState({ settings: { ...prev, ...patch } as Settings });
     try {
@@ -311,7 +314,7 @@ function start() {
   });
   window.matchMedia?.("(prefers-color-scheme: light)").addEventListener?.("change", () => {
     const t = useData.getState().settings?.theme ?? readCachedTheme();
-    if (t === "system") applyTheme("system");
+    if (t === "system" && !useData.getState().settings?.colorTheme) applyTheme("system");
   });
 }
 
@@ -334,12 +337,21 @@ export function resolveTheme(theme: Settings["theme"]): "dark" | "light" {
   return theme;
 }
 
-function applyTheme(theme: Settings["theme"]) {
+/** remember: false for the type of an extension's colour theme, which is not the user's dark/light choice */
+export function applyTheme(theme: Settings["theme"], remember = true) {
   const resolved = resolveTheme(theme);
   const html = document.documentElement;
   html.classList.toggle("dark", resolved === "dark");
   html.classList.toggle("light", resolved === "light");
   html.style.colorScheme = resolved;
+  // next frame: reading a colour now would restyle the whole page once more before Monaco has changed its own colours
+  if (desktop()) {
+    requestAnimationFrame(() => {
+      const css = getComputedStyle(html);
+      void desktop()?.setTitleBarTheme({ color: css.getPropertyValue("--color-panel").trim(), symbolColor: css.getPropertyValue("--color-muted").trim() });
+    });
+  }
+  if (!remember) return;
   try {
     localStorage.setItem(THEME_KEY, theme);
   } catch {

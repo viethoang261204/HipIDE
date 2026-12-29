@@ -1,11 +1,12 @@
 /**
  * Cross-feature UI actions (navigation, thread creation). Safe to import from any feature.
  */
-import type { AgentProfile, ID, RpcParams, Thread, ThreadMode } from "@hipide/shared";
+import type { AgentProfile, ChatMode, Effort, ID, RpcParams, Thread, ThreadMode } from "@hipide/shared";
 import { rpc } from "@/lib/rpc";
 import { useApp } from "@/stores/app";
 import { dataStore } from "@/stores/data";
 import { toast } from "sonner";
+import { useNewChatDefaults } from "@/features/chat/options";
 
 /** Navigate to a thread (switching project if needed). */
 export function openThread(threadId: ID) {
@@ -41,6 +42,10 @@ export interface CreateThreadOpts {
   title?: string;
   mode?: ThreadMode;
   participantAgentIds?: ID[];
+  /** default: what was used last */
+  chatMode?: ChatMode | null;
+  effort?: Effort | null;
+  model?: string | null;
   /** optional first message sent right after creation */
   firstMessage?: string;
 }
@@ -69,6 +74,9 @@ export async function createThread(opts: CreateThreadOpts = {}): Promise<Thread 
       mode,
       participantAgentIds,
       leadAgentId: null,
+      chatMode: opts.chatMode !== undefined ? opts.chatMode : useNewChatDefaults.getState().chatMode,
+      effort: opts.effort !== undefined ? opts.effort : useNewChatDefaults.getState().effort,
+      model: opts.model ?? null,
     });
     dataStore.upsertThread(thread);
     openThread(thread.id);

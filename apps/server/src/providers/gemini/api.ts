@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { GoogleGenAI, FunctionCallingConfigMode, type Content, type FunctionDeclaration, type GenerateContentConfig, type Part } from "@google/genai";
-import type { ModelInfo, Usage } from "@hipide/shared";
+import type { Effort, ModelInfo, Usage } from "@hipide/shared";
 import type { AppContext } from "../../core/context.ts";
 import type { AccountWithSecret, Provider, ProviderBlock, ProviderEvent, ProviderMessage, RunInput } from "../types.ts";
 import type { JsonSchema, ToolSpec } from "../../tools/types.ts";
@@ -276,23 +276,30 @@ function supportsThinking(model: string): boolean {
   return /gemini-(2\.5|[3-9]|\d{2})|gemini-(pro|flash)(-lite)?-latest|gemini-[a-z]+$/.test(m);
 }
 
-function thinkingConfigFor(account: AccountWithSecret, model: string): GenerateContentConfig["thinkingConfig"] | undefined {
+function thinkingConfigFor(account: AccountWithSecret, model: string, effort?: Effort | null): GenerateContentConfig["thinkingConfig"] | undefined {
   const opt = account.options ?? {};
   if (opt.thinking === "off") return undefined;
   if (!supportsThinking(model) && opt.thinking !== "on") return undefined;
   const cfg: NonNullable<GenerateContentConfig["thinkingConfig"]> = { includeThoughts: true };
   const level = opt.thinkingLevel?.trim().toUpperCase();
+  if (effort) {
+    // Gemini 3+ takes a level, 2.5 a token budget
+    if (/gemini-2\.5/i.test(model)) cfg.thinkingBudget = { low: 1024, medium: 4096, high: 8192, xhigh: 16_384, max: 24_576 }[effort];
+    else cfg.thinkingLevel = (effort === "low" ? "LOW" : "HIGH") as never;
+    return cfg;
+  }
   if (level) cfg.thinkingLevel = level as never;
   const budget = opt.thinkingBudget ? Number(opt.thinkingBudget) : NaN;
   if (Number.isFinite(budget)) cfg.thinkingBudget = budget;
   return cfg;
 }
 
-function toUsage(u: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number; toolUsePromptTokenCount?: number } | undefined): Usage | null {
+function toUsage(u: { promptTokenCount?: number; cachedContentTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number; toolUsePromptTokenCount?: number } | undefined): Usage | null {
   if (!u) return null;
   return {
     inputTokens: (u.promptTokenCount ?? 0) + (u.toolUsePromptTokenCount ?? 0),
     outputTokens: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0),
+    ...(u.cachedContentTokenCount ? { cachedTokens: u.cachedContentTokenCount } : {}),
   };
 }
 
@@ -398,7 +405,7 @@ export function createGeminiApiProvider(ctx: AppContext): Provider {
         ...(Number.isFinite(maxOut) && maxOut > 0 ? { maxOutputTokens: maxOut } : {}),
         ...(Number.isFinite(temperature) && input.account.options?.temperature ? { temperature } : {}),
       };
-      const thinking = thinkingConfigFor(input.account, input.model);
+      const thinking = thinkingConfigFor(input.account, input.model, input.effort);
       if (thinking) config.thinkingConfig = thinking;
 
       const parts: Part[] = []; // merged model parts (replayed verbatim later)

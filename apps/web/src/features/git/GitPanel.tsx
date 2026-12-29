@@ -265,7 +265,7 @@ function GitPanelInner({ projectId }: { projectId: ID }) {
     <div className="flex h-full min-h-0 flex-col">
       {/* header */}
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line px-3">
-        <GitBranch className="h-3.5 w-3.5 text-accent" />
+        <GitBranch className="h-3.5 w-3.5 text-clay" />
         <span className="truncate text-xs font-semibold" title={status?.branch ?? ""}>
           {status?.branch ?? "(detached)"}
         </span>

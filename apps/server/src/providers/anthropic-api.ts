@@ -296,7 +296,7 @@ export function createAnthropicApiProvider(ctx: AppContext): Provider {
     const betasOk = isFirstParty(account.baseUrl) || opts.enableBetas === "true";
     const adaptive = supportsAdaptiveThinking(model);
     const thinkingOpt = (opts.thinking ?? "summarized").toLowerCase();
-    const effort = (EFFORTS.has(opts.effort ?? "") ? opts.effort : "high") as Effort;
+    const effort = (input.effort ?? (EFFORTS.has(opts.effort ?? "") ? opts.effort : "high")) as Effort;
     const maxTokensOpt = Number.parseInt(opts.maxTokens ?? "", 10);
     const maxTokens = Number.isFinite(maxTokensOpt) && maxTokensOpt > 0 ? maxTokensOpt : DEFAULT_MAX_TOKENS;
     let useFallbacks = betasOk && opts.fallbacks !== "off" && supportsFallbacks(model);
@@ -353,6 +353,7 @@ export function createAnthropicApiProvider(ctx: AppContext): Provider {
         all.push(...turn.blocks);
         usage.input += turn.usage.input + turn.usage.cacheRead + turn.usage.cacheWrite;
         usage.output += turn.usage.output;
+        usage.cacheRead += turn.usage.cacheRead;
         const c = computeCostUsd(turn.model, turn.usage);
         costUsd = c === undefined || costUsd === undefined ? undefined : costUsd + c;
 
@@ -375,7 +376,7 @@ export function createAnthropicApiProvider(ctx: AppContext): Provider {
     if (signal.aborted) return done("cancelled");
     onEvent({
       type: "usage",
-      usage: { inputTokens: usage.input, outputTokens: usage.output, ...(costUsd !== undefined ? { costUsd } : {}) },
+      usage: { inputTokens: usage.input, outputTokens: usage.output, cachedTokens: usage.cacheRead, ...(costUsd !== undefined ? { costUsd } : {}) },
     });
 
     const stop = last?.stopReason ?? "end_turn";

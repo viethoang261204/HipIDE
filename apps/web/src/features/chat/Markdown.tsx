@@ -90,8 +90,8 @@ function CodeBlock({ lang, meta, code, children }: { lang: string | null; meta?:
   };
 
   return (
-    <div className="chat-code group/code my-2 overflow-hidden rounded-lg border border-line bg-[#202125]">
-      <div className="flex h-7 items-center gap-2 border-b border-line/70 bg-elev/60 px-2.5 text-[11px] text-muted">
+    <div className="chat-code group/code my-2 overflow-hidden rounded-lg border border-line bg-panel">
+      <div className="flex h-7 items-center gap-2 border-b border-line px-2.5 text-[11px] text-muted">
         <FileCode2 className="h-3 w-3 text-faint" />
         <span className="font-mono">{lang ?? "text"}</span>
         {path && (
